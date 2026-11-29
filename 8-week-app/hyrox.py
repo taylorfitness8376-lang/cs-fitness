@@ -4,6 +4,7 @@ import json
 import os
 import random
 import re
+import sqlite3
 import ssl
 import time
 import urllib.error
@@ -12,6 +13,28 @@ import urllib.request
 from datetime import datetime, date
 from flask import Blueprint, jsonify, render_template, request, Response, abort
 from database import get_db
+
+
+def _safe_sqlite_timestamp_converter(val):
+    """
+    Prevent sqlite3 PARSE_DECLTYPES from crashing with:
+      ValueError: too many values to unpack (expected 2)
+    when a TIMESTAMP column contains an HTTP/RFC-2822 date string
+    (e.g. 'Sun, 29 Nov 2026 09:09:39 GMT') or ISO-8601 timestamp.
+    """
+    if not val:
+        return None
+    s = val.decode("utf-8", errors="replace").strip() if isinstance(val, (bytes, bytearray)) else str(val).strip()
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", ""))
+    except Exception:
+        return s
+
+
+sqlite3.register_converter("TIMESTAMP", _safe_sqlite_timestamp_converter)
+sqlite3.register_converter("timestamp", _safe_sqlite_timestamp_converter)
 
 hyrox_bp = Blueprint("hyrox", __name__)
 
@@ -670,6 +693,19 @@ def ensure_hyrox_tables(db):
     ]:
         if col_name not in entry_cols:
             db.execute(f"ALTER TABLE hyrox_entries ADD COLUMN {col_name} {col_def}")
+
+    # Normalize any RFC-2822 / HTTP-date strings (e.g. 'Sun, 29 Nov 2026 09:09:39 GMT')
+    # stored in TIMESTAMP columns so sqlite3 never fails to unpack datepart/timepart.
+    for tbl, col in (
+        ("hyrox_events", "created_at"),
+        ("hyrox_athletes", "created_at"),
+        ("hyrox_entries", "updated_at"),
+        ("hyrox_settings", "updated_at"),
+        ("hyrox_webhook_logs", "created_at"),
+    ):
+        db.execute(
+            f"UPDATE {tbl} SET {col}=CURRENT_TIMESTAMP WHERE CAST({col} AS TEXT) LIKE '% % %'"
+        )
 
     count = db.execute("SELECT COUNT(*) as c FROM hyrox_events").fetchone()["c"]
     if count == 0:

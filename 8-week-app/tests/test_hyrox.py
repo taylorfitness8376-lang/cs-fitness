@@ -1236,6 +1236,19 @@ def test_confirmed_13_road_to_glasgow_signups_enrichment(client):
     rst_entries = res_rst.get_json()["entries"]
     assert all(e["status"] == "scheduled" and e["completed_splits"] == 0 and e["wall_ball_reps"] == 0 for e in rst_entries)
 
+    # 5. Regression test: RFC-2822 timestamp strings in TIMESTAMP columns must not crash state or judge routes
+    from database import get_db
+    with client.application.app_context():
+        db = get_db()
+        db.execute("UPDATE hyrox_entries SET updated_at='Sun, 29 Nov 2026 09:09:39 GMT'")
+        db.commit()
+    res_state_rfc = client.get(f"/api/hyrox/events/{event_id}/state")
+    assert res_state_rfc.status_code == 200
+    assert len(res_state_rfc.get_json()["entries"]) == 14
+    res_judge_rfc = client.get("/hyrox/judge")
+    assert res_judge_rfc.status_code == 200
+
+
 
 
 
