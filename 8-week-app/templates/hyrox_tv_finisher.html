@@ -299,14 +299,14 @@
   <header class="tv-control-bar">
     <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
       <span style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-style:italic;font-size:1.2rem;color:var(--green);letter-spacing:0.04em">
-        📸 FINISHERS CERTIFICATE
+        📸 FINISHERS
       </span>
       <select id="finisher-select" class="tv-select" onchange="selectAthlete(this.value)" style="min-width:270px">
-        <option value="latest">⚡ Auto-Cycle: Today's Finishers (15s)</option>
+        <option value="latest">⚡ Auto: Latest Finisher</option>
       </select>
-      <button type="button" class="tv-btn" onclick="stepAthlete(-1)" title="Previous Finisher">◀ Prev</button>
-      <button type="button" class="tv-btn" onclick="stepAthlete(1)" title="Next Finisher">Next ▶</button>
-      <button type="button" id="cycle-btn" class="tv-btn active-toggle" onclick="toggleAutoCycle()">🔄 Auto-Cycle On (15s)</button>
+      <button type="button" class="tv-btn" onclick="stepAthlete(-1)" title="Previous Athlete">◀ Prev</button>
+      <button type="button" class="tv-btn" onclick="stepAthlete(1)" title="Next Athlete">Next ▶</button>
+      <button type="button" id="cycle-btn" class="tv-btn" onclick="toggleAutoCycle()">🔄 Auto-Cycle Off</button>
     </div>
     <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">
       <button type="button" class="tv-btn btn-green" onclick="togglePhotoCleanMode()" title="Hide top controls for a clean photo shot (or press F)">
@@ -360,101 +360,55 @@
   <script>
     const activeEventId = {{ active_event_id or 'null' }};
     const initialEntryId = {{ initial_entry_id or 'null' }};
-    const CYCLE_INTERVAL_MS = 15000;
-    const urlParams = new URLSearchParams(window.location.search);
-    const requestedDay = urlParams.get('day') || 'auto';
     let tvState = null;
     let selectedMode = initialEntryId ? String(initialEntryId) : 'latest';
-    let autoCycle = !initialEntryId;
+    let autoCycle = false;
     let cycleIndex = 0;
-
-    function getEntryDayNumber(e) {
-      const hName = String(e.heat_name || '').toLowerCase();
-      if (hName.includes('day 2') || hName.includes('sun')) return 2;
-      if (hName.includes('day 1') || hName.includes('sat')) return 1;
-      if (Number(e.heat_day_number) === 2) return 2;
-      const div = String(e.division || '').toLowerCase();
-      if (div.startsWith('women_')) return 2;
-      return 1;
-    }
-
-    function getEffectiveDayNumber() {
-      if (requestedDay === '1' || requestedDay === '2') {
-        return parseInt(requestedDay, 10);
-      }
-      const now = new Date();
-      const pad = n => String(n).padStart(2, '0');
-      const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-      if (tvState && tvState.event) {
-        if (tvState.event.end_date && todayIso === tvState.event.end_date) {
-          return 2;
-        }
-        if (tvState.event.event_date && todayIso === tvState.event.event_date) {
-          return 1;
-        }
-      }
-      if (now.getDay() === 0) {
-        return 2; // Sunday -> Day 2
-      }
-      if (now.getDay() === 6) {
-        return 1; // Saturday -> Day 1
-      }
-      return 1;
-    }
 
     function getDisplayPool() {
       if (!tvState) return [];
-      const activeDay = getEffectiveDayNumber();
       const all = tvState.entries || [];
-      const todayFinished = all.filter(e =>
-        getEntryDayNumber(e) === activeDay &&
-        (e.status === 'finished' || (e.total_ms && e.total_ms > 0))
-      );
-      todayFinished.sort((a, b) => (b.finished_at_ms || 0) - (a.finished_at_ms || 0));
-      return todayFinished;
+      const finished = all.filter(e => e.status === 'finished' || (e.total_ms && e.total_ms > 0));
+      // Sort finished by most recently finished first, then fastest
+      finished.sort((a, b) => (b.finished_at_ms || 0) - (a.finished_at_ms || 0));
+      return finished.length ? finished : all;
     }
 
     function populateSelector() {
       if (!tvState) return;
       const sel = document.getElementById('finisher-select');
-      const activeDay = getEffectiveDayNumber();
-      const dayTitle = activeDay === 2 ? 'Sunday · Day 2' : 'Saturday · Day 1';
-      const finished = getDisplayPool();
+      const all = tvState.entries || [];
+      const finished = all.filter(e => e.status === 'finished' || (e.total_ms && e.total_ms > 0));
+      const others = all.filter(e => !(e.status === 'finished' || (e.total_ms && e.total_ms > 0)));
 
-      let html = `<option value="latest" ${selectedMode === 'latest' ? 'selected' : ''}>⚡ Auto-Cycle: Today's Finishers (${finished.length} today · 15s)</option>`;
+      let html = `<option value="latest" ${selectedMode === 'latest' ? 'selected' : ''}>⚡ Auto: Latest Finisher (${finished.length} finished)</option>`;
       if (finished.length) {
-        html += `<optgroup label="🏁 Today's Finished Results (${dayTitle})">`;
+        html += `<optgroup label="🏁 Finished Athletes">`;
         finished.forEach(e => {
           html += `<option value="${e.id}" ${String(selectedMode) === String(e.id) ? 'selected' : ''}>🏁 #${e.bib_number} ${e.full_display_name} — ${e.total_formatted} (${e.division_label})</option>`;
         });
         html += `</optgroup>`;
       }
-      sel.innerHTML = html;
-      const btn = document.getElementById('cycle-btn');
-      if (btn) {
-        btn.textContent = autoCycle ? '🔄 Auto-Cycle On (15s)' : '🔄 Auto-Cycle Off';
-        btn.classList.toggle('active-toggle', autoCycle);
+      if (others.length) {
+        html += `<optgroup label="📋 All Other Athletes / Pairs">`;
+        others.forEach(e => {
+          const t = (e.total_formatted && e.total_formatted !== '—') ? ` — ${e.total_formatted}` : '';
+          html += `<option value="${e.id}" ${String(selectedMode) === String(e.id) ? 'selected' : ''}>#${e.bib_number} ${e.full_display_name}${t} (${e.division_label})</option>`;
+        });
+        html += `</optgroup>`;
       }
+      sel.innerHTML = html;
     }
 
     function selectAthlete(val) {
       selectedMode = val;
-      if (val === 'latest') {
-        autoCycle = true;
-      }
-      populateSelector();
       renderFinisherShot();
     }
 
     function stepAthlete(dir) {
       if (!tvState) return;
-      const pool = getDisplayPool();
+      const pool = tvState.entries || [];
       if (!pool.length) return;
-      if (selectedMode === 'latest') {
-        cycleIndex = (cycleIndex + dir + pool.length * 10) % pool.length;
-        renderFinisherShot();
-        return;
-      }
       let curIdx = pool.findIndex(e => String(e.id) === String(selectedMode));
       if (curIdx === -1) curIdx = 0;
       const nextIdx = (curIdx + dir + pool.length) % pool.length;
@@ -465,14 +419,9 @@
 
     function toggleAutoCycle() {
       autoCycle = !autoCycle;
-      if (autoCycle) {
-        selectedMode = 'latest';
-      }
       const btn = document.getElementById('cycle-btn');
-      btn.textContent = autoCycle ? '🔄 Auto-Cycle On (15s)' : '🔄 Auto-Cycle Off';
+      btn.textContent = autoCycle ? '🔄 Auto-Cycle On (8s)' : '🔄 Auto-Cycle Off';
       btn.classList.toggle('active-toggle', autoCycle);
-      populateSelector();
-      renderFinisherShot();
     }
 
     function togglePhotoCleanMode() {
@@ -542,7 +491,7 @@
       if (!autoCycle) return;
       cycleIndex++;
       renderFinisherShot();
-    }, CYCLE_INTERVAL_MS);
+    }, 8000);
   </script>
 </body>
 </html>
