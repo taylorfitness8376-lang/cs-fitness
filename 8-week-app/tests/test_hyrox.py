@@ -359,6 +359,10 @@ def test_historical_progression_and_web_surfaces(client):
     assert tv_resp.status_code == 200
     assert b"LIVE TIMINGS" in tv_resp.data
     assert b"START LIST" in tv_resp.data
+    assert b'value="finishers"' in tv_resp.data
+    assert b"Finishers Certificate" in tv_resp.data
+    assert b"ROLL_INTERVAL_SEC = 15" in tv_resp.data
+    assert b"getTodayFinishedEntries" in tv_resp.data
     assert b'href="/"' in tv_resp.data
     assert b"CS Hub" in tv_resp.data
     assert b"LIVE ON-FLOOR TIMINGS" not in tv_resp.data
@@ -377,6 +381,9 @@ def test_historical_progression_and_web_surfaces(client):
     assert b"TRAIN HARD &amp; BE SOUND" in tv_fin_resp.data
     assert b"HYROX SIM" in tv_fin_resp.data
     assert b"OFFICIAL FINISHER TIME" in tv_fin_resp.data
+    assert b"CYCLE_INTERVAL_MS = 15000" in tv_fin_resp.data
+    assert b"Auto-Cycle On (15s)" in tv_fin_resp.data
+    assert b"getEffectiveDayNumber" in tv_fin_resp.data
     assert b"CS Hub" in tv_fin_resp.data
 
     # Surface 4: Athlete Results & Social Finisher Card

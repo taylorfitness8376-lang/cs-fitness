@@ -614,6 +614,27 @@
       color: var(--yellow);
       background: rgba(250, 204, 21, 0.12);
     }
+    .tv-btn.active-mode {
+      border-color: var(--green);
+      color: #051207;
+      background: var(--green);
+    }
+    .tv-finisher-card {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 22px;
+      background: linear-gradient(165deg, rgba(16, 23, 38, 0.96), rgba(9, 13, 22, 0.99));
+      border: 3px solid rgba(61, 255, 79, 0.72);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75), 0 0 50px rgba(61, 255, 79, 0.14);
+      padding: 1.5rem 2.2rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      text-align: center;
+      overflow: hidden;
+    }
 
     /* Right Column: Rotating Leaderboard & Rolling Next Slots */
     .right-col-stack {
@@ -688,10 +709,12 @@
       </div>
     </div>
     <div class="tv-header-controls">
-      <select id="tv-layout-select" class="tv-select" onchange="setRacersPerPage(this.value)" title="Athletes Per TV Screen">
+      <select id="tv-layout-select" class="tv-select" onchange="setRacersPerPage(this.value)" title="TV View / Layout Mode">
         <option value="2">📺 2-Up Cycling</option>
         <option value="4">📺 4-Up Grid (All 4)</option>
+        <option value="finishers">🏆 Finishers Certificate</option>
       </select>
+      <button type="button" class="tv-btn" id="tv-finisher-btn" onclick="toggleFinisherCertificateMode()" title="Show Today's Finishers Certificates (15s)">🏆 Finishers Certificate</button>
       <button type="button" class="tv-btn" onclick="stepTvSlide(-1)" title="Previous Slide">◀</button>
       <button type="button" class="tv-btn" id="tv-pause-btn" onclick="toggleTvPause()" title="Pause / Resume Auto-Roll">⏸</button>
       <button type="button" class="tv-btn" onclick="stepTvSlide(1)" title="Next Slide">▶</button>
@@ -733,11 +756,13 @@
     let onDeckPageIndex = 0;
     let currentRacerTotalPages = 1;
     let currentOnDeckTotalPages = 1;
-    const ROLL_INTERVAL_SEC = 10;
+    const ROLL_INTERVAL_SEC = 15;
     const urlParams = new URLSearchParams(window.location.search);
     let selectedDayFilter = urlParams.get('day') || 'auto';
     let spotlightEntryId = urlParams.get('entry') || 'auto';
-    let racersPerPage = parseInt(urlParams.get('per_page') || '2', 10) === 4 ? 4 : 2;
+    const initialModeParam = urlParams.get('view') || urlParams.get('per_page') || '2';
+    let tvViewMode = initialModeParam === 'finishers' ? 'finishers' : (parseInt(initialModeParam, 10) === 4 ? '4' : '2');
+    let racersPerPage = tvViewMode === '4' ? 4 : 2;
     let tvPaused = urlParams.get('paused') === '1';
     const SHORT_STATION_NAMES = {
       2: '1. SKI',
@@ -764,21 +789,41 @@
       if (selectedDayFilter === '1' || selectedDayFilter === '2') {
         return parseInt(selectedDayFilter, 10);
       }
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      if (tvState && tvState.event) {
+        if (tvState.event.end_date && todayIso === tvState.event.end_date) {
+          return 2;
+        }
+        if (tvState.event.event_date && todayIso === tvState.event.event_date) {
+          return 1;
+        }
+      }
+      if (now.getDay() === 0) {
+        return 2; // Sunday -> Day 2
+      }
+      if (now.getDay() === 6) {
+        return 1; // Saturday -> Day 1
+      }
       if (tvState) {
         const racing = tvState.racing_entries || [];
         if (racing.length > 0) {
           return getEntryDayNumber(racing[0]);
         }
-        const now = new Date();
-        const todayIso = now.toISOString().slice(0, 10);
-        if (tvState.event && tvState.event.end_date && todayIso === tvState.event.end_date) {
-          return 2;
-        }
-        if (now.getDay() === 0) {
-          return 2; // Sunday -> Day 2
-        }
       }
       return 1; // Default Saturday -> Day 1
+    }
+
+    function getTodayFinishedEntries(activeDay) {
+      if (!tvState) return [];
+      const dayNum = activeDay || getEffectiveDayNumber();
+      const finished = (tvState.entries || []).filter(e =>
+        getEntryDayNumber(e) === dayNum &&
+        (e.status === 'finished' || (e.total_ms && e.total_ms > 0))
+      );
+      finished.sort((a, b) => (b.finished_at_ms || 0) - (a.finished_at_ms || 0));
+      return finished;
     }
 
     function getDayLabel(dayNum) {
@@ -796,11 +841,23 @@
     }
 
     function setRacersPerPage(val) {
-      racersPerPage = parseInt(val, 10) === 4 ? 4 : 2;
+      if (String(val) === 'finishers') {
+        tvViewMode = 'finishers';
+      } else {
+        tvViewMode = parseInt(val, 10) === 4 ? '4' : '2';
+        racersPerPage = tvViewMode === '4' ? 4 : 2;
+      }
       racerPageIndex = 0;
-      const sel = document.getElementById('tv-layout-select');
-      if (sel) sel.value = String(racersPerPage);
+      syncDaySelectLabel();
       renderLiveRacers(true);
+    }
+
+    function toggleFinisherCertificateMode() {
+      if (tvViewMode === 'finishers') {
+        setRacersPerPage(String(racersPerPage));
+      } else {
+        setRacersPerPage('finishers');
+      }
     }
 
     function stepTvSlide(delta) {
@@ -834,7 +891,11 @@
       }
       const layoutSel = document.getElementById('tv-layout-select');
       if (layoutSel) {
-        layoutSel.value = String(racersPerPage);
+        layoutSel.value = tvViewMode;
+      }
+      const finBtn = document.getElementById('tv-finisher-btn');
+      if (finBtn) {
+        finBtn.classList.toggle('active-mode', tvViewMode === 'finishers');
       }
       const pauseBtn = document.getElementById('tv-pause-btn');
       if (pauseBtn) {
@@ -888,10 +949,70 @@
         <div style="display:flex;flex-direction:column;gap:0.75rem;height:100%;overflow:hidden">
           <div style="display:flex;justify-content:space-between;align-items:center;padding:0.55rem 0.85rem;border-radius:10px;background:rgba(61,255,79,0.08);border:1px solid rgba(61,255,79,0.28)">
             <span style="font-size:0.82rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:var(--green)">📋 ${dayLabel} — START LIST (${totalCount} ATHLETES${pageSuffix})</span>
-            <span style="font-size:0.78rem;color:var(--muted)">Cycling every 10s between Live On Course &amp; Start List</span>
+            <span style="font-size:0.78rem;color:var(--muted)">Cycling every 15s between Live On Course &amp; Start List</span>
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:0.6rem;overflow-y:auto;padding-right:0.2rem">
             ${rowsHtml || '<div style="color:var(--muted);padding:1rem">No athletes scheduled for this day yet.</div>'}
+          </div>
+        </div>`;
+    }
+
+    function renderFinisherCertificateSlide(container, entry, dayLabel, pageNum, totalPages) {
+      container.classList.remove('grid-4up');
+      if (!entry) {
+        container.innerHTML = `
+          <div class="tv-finisher-card">
+            <div style="display:flex;align-items:center;gap:1.1rem">
+              <img src="/static/logo.jpg" alt="CS Fitness Logo" style="width:78px;height:78px;border-radius:16px;object-fit:cover;border:3px solid var(--green)" />
+              <div style="text-align:left">
+                <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-style:italic;font-size:2.8rem;line-height:0.95;text-transform:uppercase">CS <span style="color:var(--green)">FITNESS</span> · FINISHERS</div>
+                <div style="font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.25rem;letter-spacing:0.14em;text-transform:uppercase;color:var(--yellow);margin-top:0.2rem">🤝 TRAIN HARD &amp; BE SOUND</div>
+              </div>
+            </div>
+            <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-style:italic;font-size:2.4rem;color:var(--muted);text-transform:uppercase">
+              NO FINISHED RESULTS FOR ${dayLabel} YET
+            </div>
+            <div style="display:flex;align-items:center;gap:0.75rem">
+              <a href="/hyrox/tv/finisher" class="tv-btn" style="text-decoration:none;border-color:rgba(61,255,79,0.5);color:var(--green)">📸 Open Dedicated Finishers Screen</a>
+            </div>
+          </div>`;
+        return;
+      }
+
+      const divLabel = (entry.division_label || 'OPEN').toUpperCase();
+      const divColor = entry.division_color || '#3DFF4F';
+      const athleteName = (entry.full_display_name || entry.display_name || '').toUpperCase();
+      const timeStr = (entry.total_formatted && entry.total_formatted !== '—') ? entry.total_formatted : 'FINISHER';
+
+      container.innerHTML = `
+        <div class="tv-finisher-card">
+          <div style="display:flex;flex-direction:column;align-items:center;gap:0.65rem">
+            <div style="display:flex;align-items:center;justify-content:center;gap:1.15rem">
+              <img src="/static/logo.jpg" alt="CS Fitness Logo" style="width:82px;height:82px;border-radius:16px;object-fit:cover;border:3px solid var(--green);box-shadow:0 0 24px rgba(61,255,79,0.35)" />
+              <div style="text-align:left">
+                <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-style:italic;font-size:clamp(2.2rem,3.8vw,3.6rem);line-height:0.92;text-transform:uppercase">CS <span style="color:var(--green)">FITNESS</span> · FINISHERS</div>
+                <div style="font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:clamp(1.05rem,1.6vw,1.45rem);letter-spacing:0.16em;text-transform:uppercase;color:var(--yellow);margin-top:0.2rem">🤝 TRAIN HARD &amp; BE SOUND</div>
+              </div>
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:0.75rem;padding:0.4rem 1.4rem;border-radius:999px;background:rgba(61,255,79,0.14);border:2px solid rgba(61,255,79,0.55);font-family:'Barlow Condensed',sans-serif;font-weight:900;font-style:italic;font-size:clamp(1.2rem,2vw,1.75rem);letter-spacing:0.1em;text-transform:uppercase">
+              <span>🏁 HYROX SIM</span>
+              <span>·</span>
+              <span style="color:${divColor}">${divLabel}</span>
+            </div>
+          </div>
+
+          <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-style:italic;font-size:clamp(2.8rem,5.8vw,5.4rem);line-height:0.94;text-transform:uppercase;color:#fff;text-shadow:0 6px 28px rgba(0,0,0,0.65);max-width:95%;word-break:break-word">
+            ${athleteName}
+          </div>
+
+          <div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;padding:0.9rem 2.8rem 1.1rem;border-radius:22px;background:radial-gradient(circle at center,rgba(61,255,79,0.18),rgba(5,7,11,0.92));border:2px solid rgba(61,255,79,0.55)">
+            <div style="font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.1rem;letter-spacing:0.22em;text-transform:uppercase;color:var(--muted)">OFFICIAL FINISHER TIME</div>
+            <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:clamp(4.2rem,8.5vw,7.5rem);line-height:0.88;color:var(--green);font-variant-numeric:tabular-nums;text-shadow:0 0 40px rgba(61,255,79,0.45)">${timeStr}</div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;width:100%;font-size:0.78rem;color:var(--muted)">
+            <span>🏆 ${dayLabel} FINISHERS ONLY (${pageNum}/${totalPages}) · Auto-transition every 15s</span>
+            <a href="/hyrox/tv/finisher?entry=${entry.id}" class="tv-btn" style="text-decoration:none;border-color:rgba(61,255,79,0.45);color:var(--green)">📸 Clean Photo Screen</a>
           </div>
         </div>`;
     }
@@ -902,13 +1023,35 @@
       const dayLabel = getDayLabel(activeDay);
       const racers = (tvState.racing_entries || []).filter(e => getEntryDayNumber(e) === activeDay);
       const sched = (tvState.scheduled_entries || []).filter(e => getEntryDayNumber(e) === activeDay);
+      const todayFinished = getTodayFinishedEntries(activeDay);
       const dayAll = (tvState.entries || []).filter(e => getEntryDayNumber(e) === activeDay);
       const startList = sched.length > 0 ? sched : (racers.length === 0 ? dayAll : []);
 
-      document.getElementById('active-count-badge').textContent = `${racers.length} LIVE NOW`;
+      document.getElementById('active-count-badge').textContent = tvViewMode === 'finishers'
+        ? `${todayFinished.length} TODAY FINISHERS`
+        : `${racers.length} LIVE NOW`;
       const container = document.getElementById('live-racers-container');
       const pageBadge = document.getElementById('racer-page-badge');
       const panelTitleEl = document.getElementById('live-panel-title');
+
+      if (tvViewMode === 'finishers') {
+        currentRacerTotalPages = Math.max(1, todayFinished.length);
+        const safeIdx = todayFinished.length ? (racerPageIndex % todayFinished.length) : 0;
+        const activeEntry = todayFinished.length ? todayFinished[safeIdx] : null;
+        if (animateTransition) {
+          container.classList.remove('roll-stage');
+          void container.offsetWidth;
+          container.classList.add('roll-stage');
+        }
+        if (panelTitleEl) panelTitleEl.textContent = 'FINISHERS CERTIFICATE';
+        if (pageBadge) {
+          pageBadge.textContent = todayFinished.length > 1
+            ? `${dayLabel} · FINISHER ${safeIdx + 1}/${todayFinished.length}`
+            : `${dayLabel} · TODAY'S FINISHERS`;
+        }
+        renderFinisherCertificateSlide(container, activeEntry, dayLabel, safeIdx + 1, Math.max(1, todayFinished.length));
+        return;
+      }
 
       const slides = [];
 
