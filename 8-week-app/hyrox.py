@@ -1202,8 +1202,10 @@ def serialize_entry(db, entry_row, include_splits=True, include_history=False):
     raw_notes = str(e.get("notes") or "").strip()
     if "TeamUp" in raw_notes and "·" in raw_notes:
         e["teamup_event_name"] = raw_notes.split("·")[0].strip()
+        e["judge_notes"] = ""
     else:
         e["teamup_event_name"] = ""
+        e["judge_notes"] = raw_notes
     e["full_display_name"] = (
         f"{e['display_name']} & {e['partner_name']}"
         if e.get("partner_name")
@@ -3229,6 +3231,32 @@ def api_update_wall_balls(entry_id):
         "wall_ball_reps": new_reps,
         "wall_ball_unbroken": new_unbroken,
         "wall_ball_target_reps": target_reps,
+    })
+
+
+@hyrox_bp.route("/api/hyrox/entries/<int:entry_id>/notes", methods=["POST", "PUT"])
+def api_update_entry_notes(entry_id):
+    db = get_db()
+    ensure_hyrox_tables(db)
+    row = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "Entry not found"}), 404
+
+    data = request.get_json(force=True) or {}
+    raw_notes = str(data.get("notes") if "notes" in data else (data.get("feedback") or "")).strip()
+    clipped_notes = raw_notes[:400]
+
+    db.execute(
+        "UPDATE hyrox_entries SET notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        (clipped_notes, entry_id),
+    )
+    db.commit()
+    updated = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+    return jsonify({
+        "ok": True,
+        "notes": clipped_notes,
+        "judge_notes": clipped_notes,
+        "entry": serialize_entry(db, updated, include_splits=True, include_history=False),
     })
 
 

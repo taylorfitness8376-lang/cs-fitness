@@ -675,8 +675,16 @@ def test_teamup_api_v2_sync_and_webhooks(client):
     idx_slider = judge_html.index('id="start-slider-wrap"')
     idx_btn = judge_html.index('id="primary-action-btn"')
     idx_presc = judge_html.index('id="presc-card"')
-    assert idx_clocks < idx_slider < idx_btn < idx_presc
+    idx_undo = judge_html.index('id="undo-btn"')
+    idx_run_pace = judge_html.index('id="run-telemetry-strip"')
+    idx_notes = judge_html.index('id="judge-notes-card"')
+    assert idx_clocks < idx_slider < idx_btn < idx_presc < idx_undo < idx_run_pace < idx_notes
     assert 'id="start-slider-input"' in judge_html
+    assert "initSliderTouchAndPointer" in judge_html
+    assert 'id="judge-splits-container"' not in judge_html
+    assert 'id="results-link"' not in judge_html
+    assert 'id="judge-notes-input"' in judge_html
+    assert 'maxlength="400"' in judge_html
     assert 'id="countdown-cancel-btn"' in judge_html
     assert "SLIDE TO START RACE" in judge_html
     assert "SLIDE TO COMPLETE" in judge_html
@@ -688,6 +696,8 @@ def test_teamup_api_v2_sync_and_webhooks(client):
 
     admin_html = client.get("/hyrox/admin").get_data(as_text=True)
     assert "saveAllInlineRows" in admin_html
+    assert 'href="/hyrox/results/${e.id}"' in admin_html
+    assert "Results &amp; Card" in admin_html
     assert "onInlineHeatChange" in admin_html
     assert "onInlineDivisionChange" in admin_html
     assert "btn-save-all-inline" in admin_html
@@ -1247,6 +1257,38 @@ def test_confirmed_13_road_to_glasgow_signups_enrichment(client):
     assert len(res_state_rfc.get_json()["entries"]) == 14
     res_judge_rfc = client.get("/hyrox/judge")
     assert res_judge_rfc.status_code == 200
+
+    # 6. Verify Judge Notes, Tips & Feedback endpoint (400-char limit) and final Athlete Results rendering
+    lucas_id = by_restored_name["Lucas Kane"]["id"]
+    feedback_text = "Strong SkiErg & Sled Push pacing! Tip: keep transitions under 10s on Runs 5-7 and breathe rhythmically on Wall Balls."
+    res_notes = client.post(
+        f"/api/hyrox/entries/{lucas_id}/notes",
+        json={"notes": feedback_text},
+    )
+    assert res_notes.status_code == 200
+    notes_json = res_notes.get_json()
+    assert notes_json["ok"] is True
+    assert notes_json["entry"]["judge_notes"] == feedback_text
+
+    # Verify 400-character truncation safety
+    long_notes = "A" * 450
+    res_long = client.post(
+        f"/api/hyrox/entries/{lucas_id}/notes",
+        json={"notes": long_notes},
+    )
+    assert res_long.status_code == 200
+    assert len(res_long.get_json()["entry"]["judge_notes"]) == 400
+
+    # Restore real feedback and verify it renders on the Final Athlete Results page (/hyrox/results/<id>)
+    client.post(f"/api/hyrox/entries/{lucas_id}/notes", json={"notes": feedback_text})
+    res_results_page = client.get(f"/hyrox/results/{lucas_id}")
+    assert res_results_page.status_code == 200
+    results_html = res_results_page.get_data(as_text=True)
+    assert "JUDGE / COACH NOTES, TIPS &amp; FEEDBACK" in results_html
+    assert "Strong SkiErg &amp; Sled Push pacing!" in results_html
+    assert "keep transitions under 10s on Runs 5-7 and breathe rhythmically on Wall Balls." in results_html
+
+
 
 
 

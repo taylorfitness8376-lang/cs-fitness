@@ -389,6 +389,16 @@
       </div>
     </section>
 
+    <!-- JUDGE / COACH NOTES, TIPS & FEEDBACK -->
+    <section class="card" id="athlete-notes-card" style="border-color:rgba(61,255,79,0.28)">
+      <div class="card-title">📝 JUDGE / COACH NOTES, TIPS &amp; FEEDBACK</div>
+      {% if entry.judge_notes %}
+      <div id="athlete-notes-body" style="background:var(--surface-2);border:1px solid rgba(61,255,79,0.3);border-radius:12px;padding:0.95rem 1.1rem;font-size:0.95rem;line-height:1.55;color:#f1f5f9;white-space:pre-wrap">{{ entry.judge_notes }}</div>
+      {% else %}
+      <div id="athlete-notes-body" style="background:var(--surface-2);border:1px dashed rgba(255,255,255,0.14);border-radius:12px;padding:0.85rem 1rem;font-size:0.86rem;color:var(--muted)">No judge or coach notes recorded for this sim yet.</div>
+      {% endif %}
+    </section>
+
     <!-- FULL 16-SPLIT BREAKDOWN + HISTORICAL DELTAS -->
     <section class="card">
       <div class="card-title">⏱️ 16-SPLIT BREAKDOWN &amp; SIM-OVER-SIM PROGRESSION</div>
