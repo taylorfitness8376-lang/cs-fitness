@@ -350,6 +350,7 @@ def test_historical_progression_and_web_surfaces(client):
     assert b"Wall Ball Rep Counter" in judge_resp.data
     assert b"UNBROKEN" in judge_resp.data
     assert b"Avg Run Pace" in judge_resp.data
+    assert b"Avg Per KM" in judge_resp.data
     assert b"/static/logo.jpg" in judge_resp.data
     assert b'href="/"' in judge_resp.data
     assert b"CS Hub" in judge_resp.data
@@ -698,6 +699,7 @@ def test_teamup_api_v2_sync_and_webhooks(client):
     assert "saveAllInlineRows" in admin_html
     assert 'href="/hyrox/results/${e.id}"' in admin_html
     assert "Results &amp; Card" in admin_html
+    assert "✏️ Splits" not in admin_html
     assert "onInlineHeatChange" in admin_html
     assert "onInlineDivisionChange" in admin_html
     assert "btn-save-all-inline" in admin_html

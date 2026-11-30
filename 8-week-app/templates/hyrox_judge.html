@@ -973,15 +973,15 @@
       <button type="button" class="undo-btn" id="undo-btn" onclick="handleUndoSplit()">↩ Undo Last Split</button>
     </div>
 
-    <!-- Run Split & Average Run Pace Bar -->
+    <!-- Run Pace & Average Per KM Bar -->
     <div class="run-telemetry-strip" id="run-telemetry-strip">
       <div class="rt-cell">
         <div class="rt-lbl">Avg Run Pace</div>
         <div class="rt-val" id="rt-avg-pace">— kph</div>
       </div>
       <div class="rt-cell">
-        <div class="rt-lbl">Avg Run Split</div>
-        <div class="rt-val" id="rt-avg-split">--:--</div>
+        <div class="rt-lbl">Avg Per KM</div>
+        <div class="rt-val" id="rt-avg-split">--:--/km</div>
       </div>
     </div>
 
@@ -1635,10 +1635,10 @@
         const avgRunMs = Math.round(sumRunMs / completedRuns.length);
         const avgMetrics = computeRunPaceMetrics(avgRunMs);
         if (avgPaceEl) avgPaceEl.textContent = avgMetrics ? avgMetrics.kphFormatted : (currentEntry.avg_run_kph_formatted || '— kph');
-        if (avgSplitEl) avgSplitEl.textContent = formatClockMs(avgRunMs);
+        if (avgSplitEl) avgSplitEl.textContent = avgMetrics ? avgMetrics.perKmFormatted : (currentEntry.avg_run_pace_per_km_formatted || '--:--/km');
       } else {
         if (avgPaceEl) avgPaceEl.textContent = '— kph';
-        if (avgSplitEl) avgSplitEl.textContent = '--:--';
+        if (avgSplitEl) avgSplitEl.textContent = '--:--/km';
       }
     }
 
