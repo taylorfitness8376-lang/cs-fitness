@@ -250,6 +250,64 @@ HYROX_DIVISIONS = {
     },
 }
 
+# Physical Equipment Weight Blocks (Rigs) so the Race Director can group/plan waves
+# around sled plates, farmers carry kettlebells, sandbags, and wall balls:
+HYROX_EQUIPMENT_RIGS = {
+    "rig_1_female_open": {
+        "key": "rig_1_female_open",
+        "order": 1,
+        "label": "Equipment Block 1 · Female Open Solo & Doubles (102/78kg Sleds · 2×16kg Carry · 10kg Lunge · 4kg WB)",
+        "short": "102/78kg · 2×16kg · 10kg · 4kg",
+        "badge": "102/78kg (F-Open)",
+        "color": "#f472b6",
+        "divisions": ["women_open", "women_doubles"],
+    },
+    "rig_2_open_heavy": {
+        "key": "rig_2_open_heavy",
+        "order": 2,
+        "label": "Equipment Block 2 · Male Open Solo/Doubles, Mixed Doubles & Female Pro (152/103kg Sleds · 2×24kg Carry · 20kg Lunge · 6kg WB)",
+        "short": "152/103kg · 2×24kg · 20kg · 6kg",
+        "badge": "152/103kg (M-Open / Mixed / F-Pro)",
+        "color": "#38bdf8",
+        "divisions": ["men_open", "men_doubles", "mixed_doubles", "women_pro", "women_pro_doubles"],
+    },
+    "rig_3_men_pro": {
+        "key": "rig_3_men_pro",
+        "order": 3,
+        "label": "Equipment Block 3 · Male Pro Solo & Doubles (202/153kg Sleds · 2×32kg Carry · 30kg Lunge · 9kg WB)",
+        "short": "202/153kg · 2×32kg · 30kg · 9kg",
+        "badge": "202/153kg (M-Pro)",
+        "color": "#c084fc",
+        "divisions": ["men_pro", "men_pro_doubles"],
+    },
+}
+
+
+def get_equipment_rig_info(division_key):
+    div_k = division_key or "men_open"
+    if div_k in ("women_open", "women_doubles"):
+        return HYROX_EQUIPMENT_RIGS["rig_1_female_open"]
+    if div_k in ("men_pro", "men_pro_doubles"):
+        return HYROX_EQUIPMENT_RIGS["rig_3_men_pro"]
+    return HYROX_EQUIPMENT_RIGS["rig_2_open_heavy"]
+
+
+def _split_first_last_name(full_name="", first_name="", last_name=""):
+    """Normalize separate first_name, last_name and combined full_name in both directions."""
+    fn = (first_name or "").strip()
+    ln = (last_name or "").strip()
+    raw = (full_name or "").strip()
+    if fn or ln:
+        combined = f"{fn} {ln}".strip()
+        return fn, ln, combined
+    if not raw:
+        return "", "", ""
+    parts = raw.split(None, 1)
+    fn = parts[0].strip()
+    ln = parts[1].strip() if len(parts) > 1 else ""
+    return fn, ln, raw
+
+
 
 # ── Formatting & Parsing Helpers ────────────────────────────────────────────
 
@@ -586,6 +644,8 @@ def ensure_hyrox_tables(db):
         CREATE TABLE IF NOT EXISTS hyrox_athletes (
             id                  INTEGER PRIMARY KEY AUTOINCREMENT,
             full_name           TEXT NOT NULL,
+            first_name          TEXT NOT NULL DEFAULT '',
+            last_name           TEXT NOT NULL DEFAULT '',
             email               TEXT NOT NULL DEFAULT '',
             dob                 TEXT NOT NULL DEFAULT '',
             age_category        TEXT NOT NULL DEFAULT '30-34',
@@ -615,7 +675,14 @@ def ensure_hyrox_tables(db):
             athlete_id          INTEGER REFERENCES hyrox_athletes(id) ON DELETE SET NULL,
             partner_athlete_id  INTEGER REFERENCES hyrox_athletes(id) ON DELETE SET NULL,
             display_name        TEXT NOT NULL,
+            first_name          TEXT NOT NULL DEFAULT '',
+            last_name           TEXT NOT NULL DEFAULT '',
+            dob                 TEXT NOT NULL DEFAULT '',
             partner_name        TEXT NOT NULL DEFAULT '',
+            partner_first_name  TEXT NOT NULL DEFAULT '',
+            partner_last_name   TEXT NOT NULL DEFAULT '',
+            partner_dob         TEXT NOT NULL DEFAULT '',
+            partner_email       TEXT NOT NULL DEFAULT '',
             email               TEXT NOT NULL DEFAULT '',
             bib_number          TEXT NOT NULL DEFAULT '',
             division            TEXT NOT NULL DEFAULT 'men_open',
@@ -687,12 +754,47 @@ def ensure_hyrox_tables(db):
         if col_name not in heat_cols:
             db.execute(f"ALTER TABLE hyrox_heats ADD COLUMN {col_name} {col_def}")
 
+    ath_cols = {r["name"] for r in db.execute("PRAGMA table_info(hyrox_athletes)").fetchall()}
+    for col_name, col_def in [
+        ("first_name", "TEXT NOT NULL DEFAULT ''"),
+        ("last_name", "TEXT NOT NULL DEFAULT ''"),
+    ]:
+        if col_name not in ath_cols:
+            db.execute(f"ALTER TABLE hyrox_athletes ADD COLUMN {col_name} {col_def}")
+
     entry_cols = {r["name"] for r in db.execute("PRAGMA table_info(hyrox_entries)").fetchall()}
     for col_name, col_def in [
         ("wall_ball_unbroken", "INTEGER NOT NULL DEFAULT 0"),
+        ("first_name", "TEXT NOT NULL DEFAULT ''"),
+        ("last_name", "TEXT NOT NULL DEFAULT ''"),
+        ("dob", "TEXT NOT NULL DEFAULT ''"),
+        ("partner_first_name", "TEXT NOT NULL DEFAULT ''"),
+        ("partner_last_name", "TEXT NOT NULL DEFAULT ''"),
+        ("partner_dob", "TEXT NOT NULL DEFAULT ''"),
+        ("partner_email", "TEXT NOT NULL DEFAULT ''"),
     ]:
         if col_name not in entry_cols:
             db.execute(f"ALTER TABLE hyrox_entries ADD COLUMN {col_name} {col_def}")
+
+    # Backfill first_name / last_name on any existing athletes or entries where missing
+    unsplit_aths = db.execute(
+        "SELECT id, full_name FROM hyrox_athletes WHERE first_name='' AND full_name!=''"
+    ).fetchall()
+    for ar in unsplit_aths:
+        fn, ln, _ = _split_first_last_name(ar["full_name"])
+        db.execute("UPDATE hyrox_athletes SET first_name=?, last_name=? WHERE id=?", (fn, ln, ar["id"]))
+
+    unsplit_entries = db.execute(
+        "SELECT id, display_name, partner_name FROM hyrox_entries "
+        "WHERE (first_name='' AND display_name!='') OR (partner_first_name='' AND partner_name!='')"
+    ).fetchall()
+    for er in unsplit_entries:
+        fn, ln, _ = _split_first_last_name(er["display_name"])
+        pfn, pln, _ = _split_first_last_name(er["partner_name"])
+        db.execute(
+            "UPDATE hyrox_entries SET first_name=?, last_name=?, partner_first_name=?, partner_last_name=? WHERE id=?",
+            (fn, ln, pfn, pln, er["id"]),
+        )
 
     # Normalize any RFC-2822 / HTTP-date strings (e.g. 'Sun, 29 Nov 2026 09:09:39 GMT')
     # stored in TIMESTAMP columns so sqlite3 never fails to unpack datepart/timepart.
@@ -922,9 +1024,12 @@ def _purge_legacy_sample_data(db):
         db.commit()
 
 
-def find_or_create_athlete(db, full_name, email="", dob="", age_category="30-34", gender="", teamup_customer_id=""):
-    full_name = (full_name or "").strip()
+def find_or_create_athlete(db, full_name="", email="", dob="", age_category="30-34", gender="", teamup_customer_id="", first_name="", last_name=""):
+    fn, ln, full_name = _split_first_last_name(full_name, first_name, last_name)
     email = (email or "").strip().lower()
+    dob = (dob or "").strip()
+    if dob:
+        age_category = normalize_age_category(dob)
     if not full_name:
         return None
     row = None
@@ -933,26 +1038,35 @@ def find_or_create_athlete(db, full_name, email="", dob="", age_category="30-34"
             "SELECT * FROM hyrox_athletes WHERE LOWER(email)=? LIMIT 1",
             (email,)
         ).fetchone()
+    if not row and fn and ln and dob:
+        row = db.execute(
+            "SELECT * FROM hyrox_athletes WHERE LOWER(first_name)=? AND LOWER(last_name)=? AND dob=? LIMIT 1",
+            (fn.lower(), ln.lower(), dob)
+        ).fetchone()
     if not row:
         row = db.execute(
             "SELECT * FROM hyrox_athletes WHERE LOWER(full_name)=? LIMIT 1",
             (full_name.lower(),)
         ).fetchone()
     if row:
-        new_email = email or row["email"]
-        new_dob = dob or row["dob"]
-        new_age = age_category or row["age_category"]
-        new_gender = gender or row["gender"]
-        new_tcid = teamup_customer_id or row["teamup_customer_id"]
+        r_d = dict(row)
+        new_fn = fn or r_d.get("first_name") or ""
+        new_ln = ln or r_d.get("last_name") or ""
+        new_full = f"{new_fn} {new_ln}".strip() or full_name or r_d["full_name"]
+        new_email = email or r_d["email"]
+        new_dob = dob or r_d["dob"]
+        new_age = normalize_age_category(new_dob or age_category or r_d["age_category"])
+        new_gender = gender or r_d["gender"]
+        new_tcid = teamup_customer_id or r_d["teamup_customer_id"]
         db.execute(
-            "UPDATE hyrox_athletes SET email=?, dob=?, age_category=?, gender=?, teamup_customer_id=? WHERE id=?",
-            (new_email, new_dob, new_age, new_gender, new_tcid, row["id"])
+            "UPDATE hyrox_athletes SET full_name=?, first_name=?, last_name=?, email=?, dob=?, age_category=?, gender=?, teamup_customer_id=? WHERE id=?",
+            (new_full, new_fn, new_ln, new_email, new_dob, new_age, new_gender, new_tcid, r_d["id"])
         )
-        return row["id"]
+        return r_d["id"]
     cur = db.execute(
-        "INSERT INTO hyrox_athletes (full_name, email, dob, age_category, gender, teamup_customer_id) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (full_name, email, dob, age_category or "30-34", gender, teamup_customer_id)
+        "INSERT INTO hyrox_athletes (full_name, first_name, last_name, email, dob, age_category, gender, teamup_customer_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (full_name, fn, ln, email, dob, age_category or "30-34", gender, teamup_customer_id)
     )
     return cur.lastrowid
 
@@ -1192,8 +1306,42 @@ def serialize_entry(db, entry_row, include_splits=True, include_history=False):
     e["is_doubles"] = div_info["is_doubles"]
     e["weight_profile"] = div_info.get("weight_profile", "men_open")
     e["weight_summary"] = div_info.get("weight_summary", "")
+    rig_info = get_equipment_rig_info(div_key)
+    e["rig_key"] = rig_info["key"]
+    e["rig_order"] = rig_info["order"]
+    e["rig_label"] = rig_info["label"]
+    e["rig_short"] = rig_info["short"]
+    e["rig_badge"] = rig_info["badge"]
+    e["rig_color"] = rig_info["color"]
     e["wall_ball_target_reps"] = div_info["wall_ball_target_reps"]
     e["wall_ball_unbroken"] = bool(e.get("wall_ball_unbroken"))
+
+    # Normalize athlete & partner first_name, last_name, and dob (pulling from hyrox_athletes if blank on entry)
+    fn, ln, disp_norm = _split_first_last_name(e.get("display_name") or "", e.get("first_name") or "", e.get("last_name") or "")
+    e["first_name"] = fn
+    e["last_name"] = ln
+    e["display_name"] = disp_norm or e.get("display_name") or ""
+
+    pfn, pln, p_norm = _split_first_last_name(e.get("partner_name") or "", e.get("partner_first_name") or "", e.get("partner_last_name") or "")
+    e["partner_first_name"] = pfn
+    e["partner_last_name"] = pln
+    e["partner_name"] = p_norm
+
+    ath_dob = (e.get("dob") or "").strip()
+    if not ath_dob and e.get("athlete_id"):
+        ar = db.execute("SELECT dob FROM hyrox_athletes WHERE id=?", (e["athlete_id"],)).fetchone()
+        if ar and ar["dob"]:
+            ath_dob = ar["dob"]
+    e["dob"] = ath_dob
+
+    part_dob = (e.get("partner_dob") or "").strip()
+    if not part_dob and e.get("partner_athlete_id"):
+        par = db.execute("SELECT dob FROM hyrox_athletes WHERE id=?", (e["partner_athlete_id"],)).fetchone()
+        if par and par["dob"]:
+            part_dob = par["dob"]
+    e["partner_dob"] = part_dob
+    e["partner_age_category"] = normalize_age_category(part_dob or e.get("age_category") or "30-34") if e["partner_name"] else ""
+
     grp_key = division_to_signup_group_key(div_key)
     grp_meta = HYROX_SIGNUP_GROUPS[grp_key]
     e["signup_group"] = grp_key
@@ -1320,9 +1468,9 @@ def build_athlete_history(db, current_entry_dict):
         rows = db.execute(
             "SELECT e.*, ev.name as event_name, ev.event_date "
             "FROM hyrox_entries e JOIN hyrox_events ev ON ev.id = e.event_id "
-            "WHERE e.athlete_id=? AND e.status='finished' "
+            "WHERE (e.athlete_id=? OR e.partner_athlete_id=?) AND e.status='finished' "
             "ORDER BY ev.event_date ASC, e.id ASC",
-            (athlete_id,)
+            (athlete_id, athlete_id)
         ).fetchall()
     elif email:
         rows = db.execute(
@@ -2272,6 +2420,7 @@ def api_event_state(event_id):
         "leaderboards": leaderboards,
         "signup_groups": build_signup_groups_summary(entries),
         "divisions": HYROX_DIVISIONS,
+        "equipment_rigs": HYROX_EQUIPMENT_RIGS,
         "age_categories": AGE_CATEGORIES,
         "splits_template": HYROX_SPLITS_TEMPLATE,
     })
@@ -2317,18 +2466,30 @@ def _split_pair_names(display_name, partner_name=""):
 
 
 def _create_entry_record(db, event_id, payload, upsert=False):
+    raw_first = (payload.get("first_name") or "").strip()
+    raw_last = (payload.get("last_name") or "").strip()
     raw_name = (payload.get("display_name") or payload.get("full_name") or "").strip()
-    if not raw_name:
-        first = (payload.get("first_name") or "").strip()
-        last = (payload.get("last_name") or "").strip()
-        raw_name = f"{first} {last}".strip()
+    if not raw_name and (raw_first or raw_last):
+        raw_name = f"{raw_first} {raw_last}".strip()
     if not raw_name:
         return None, "Athlete name is required"
 
-    display_name, partner_name = _split_pair_names(raw_name, payload.get("partner_name") or "")
+    raw_partner_first = (payload.get("partner_first_name") or "").strip()
+    raw_partner_last = (payload.get("partner_last_name") or "").strip()
+    raw_partner = (payload.get("partner_name") or "").strip()
+    if not raw_partner and (raw_partner_first or raw_partner_last):
+        raw_partner = f"{raw_partner_first} {raw_partner_last}".strip()
+
+    display_name, partner_name = _split_pair_names(raw_name, raw_partner)
+    first_name, last_name, display_name = _split_first_last_name(display_name, raw_first if " & " not in raw_name else "", raw_last if " & " not in raw_name else "")
+    partner_first_name, partner_last_name, partner_name = _split_first_last_name(partner_name, raw_partner_first, raw_partner_last)
+
     email = (payload.get("email") or "").strip().lower()
     dob = (payload.get("dob") or "").strip()
-    age_cat = normalize_age_category(payload.get("age_category") or dob or "30-34")
+    partner_dob = (payload.get("partner_dob") or "").strip()
+    partner_email = (payload.get("partner_email") or "").strip().lower()
+    age_cat = normalize_age_category(dob or payload.get("age_category") or "30-34")
+    partner_age_cat = normalize_age_category(partner_dob or payload.get("partner_age_category") or age_cat)
 
     raw_div = (payload.get("division") or "").strip()
     grp_hint = (payload.get("signup_group") or "").strip()
@@ -2396,13 +2557,23 @@ def _create_entry_record(db, event_id, payload, upsert=False):
     athlete_id = find_or_create_athlete(
         db,
         full_name=display_name,
+        first_name=first_name,
+        last_name=last_name,
         email=email,
         dob=dob,
         age_category=age_cat,
         teamup_customer_id=str(payload.get("teamup_customer_id") or ""),
     )
     partner_athlete_id = (
-        find_or_create_athlete(db, full_name=partner_name, age_category=age_cat)
+        find_or_create_athlete(
+            db,
+            full_name=partner_name,
+            first_name=partner_first_name,
+            last_name=partner_last_name,
+            email=partner_email,
+            dob=partner_dob,
+            age_category=partner_age_cat,
+        )
         if partner_name
         else None
     )
@@ -2425,40 +2596,53 @@ def _create_entry_record(db, event_id, payload, upsert=False):
                 (event_id, display_name.lower())
             ).fetchone()
         if existing_entry:
+            ex_d = dict(existing_entry)
             has_exp_div = payload.get("has_explicit_division", bool(payload.get("division")))
             has_exp_age = payload.get("has_explicit_age", bool(payload.get("age_category") or dob))
-            new_heat_id = existing_entry["heat_id"] if existing_entry["heat_id"] is not None else heat_id
+            new_heat_id = ex_d["heat_id"] if ex_d["heat_id"] is not None else heat_id
             if payload.get("force_heat_time") and heat_id is not None:
                 new_heat_id = heat_id
-            new_partner = partner_name or existing_entry["partner_name"]
-            new_partner_aid = partner_athlete_id or existing_entry["partner_athlete_id"]
-            if existing_entry["partner_name"] and not partner_name:
-                new_div = existing_entry["division"]
+            new_partner = partner_name or ex_d["partner_name"]
+            new_pfn, new_pln, new_partner = _split_first_last_name(new_partner, partner_first_name or ex_d.get("partner_first_name") or "", partner_last_name or ex_d.get("partner_last_name") or "")
+            new_partner_aid = partner_athlete_id or ex_d["partner_athlete_id"]
+            if ex_d["partner_name"] and not partner_name:
+                new_div = ex_d["division"]
             else:
-                new_div = division if has_exp_div else existing_entry["division"]
-            new_age = age_cat if has_exp_age else existing_entry["age_category"]
-            new_vol = existing_entry["volunteer_name"] or volunteer_name
-            new_notes = notes if (payload.get("replace_notes") and notes) else (existing_entry["notes"] or notes)
+                new_div = division if has_exp_div else ex_d["division"]
+            new_age = age_cat if has_exp_age else ex_d["age_category"]
+            new_dob = dob or ex_d.get("dob") or ""
+            new_pdob = partner_dob or ex_d.get("partner_dob") or ""
+            new_pemail = partner_email or ex_d.get("partner_email") or ""
+            new_vol = ex_d["volunteer_name"] or volunteer_name
+            new_notes = notes if (payload.get("replace_notes") and notes) else (ex_d["notes"] or notes)
             db.execute(
                 "UPDATE hyrox_entries SET heat_id=?, athlete_id=?, partner_athlete_id=?, display_name=?, "
-                "partner_name=?, email=?, division=?, age_category=?, volunteer_name=?, notes=?, "
+                "first_name=?, last_name=?, dob=?, partner_name=?, partner_first_name=?, partner_last_name=?, "
+                "partner_dob=?, partner_email=?, email=?, division=?, age_category=?, volunteer_name=?, notes=?, "
                 "updated_at=CURRENT_TIMESTAMP WHERE id=?",
                 (
                     new_heat_id,
                     athlete_id,
                     new_partner_aid,
                     display_name,
+                    first_name,
+                    last_name,
+                    new_dob,
                     new_partner,
-                    email or existing_entry["email"],
+                    new_pfn,
+                    new_pln,
+                    new_pdob,
+                    new_pemail,
+                    email or ex_d["email"],
                     new_div,
                     new_age,
                     new_vol,
                     new_notes,
-                    existing_entry["id"],
+                    ex_d["id"],
                 ),
             )
-            ensure_entry_splits(db, existing_entry["id"])
-            return existing_entry["id"], None
+            ensure_entry_splits(db, ex_d["id"])
+            return ex_d["id"], None
 
     bib_number = str(payload.get("bib_number") or payload.get("bib") or "").strip()
     if not bib_number:
@@ -2468,16 +2652,24 @@ def _create_entry_record(db, event_id, payload, upsert=False):
     judge_pin = _generate_unique_pin(db, event_id, str(payload.get("judge_pin") or "").strip() or None)
 
     cur = db.execute(
-        "INSERT INTO hyrox_entries (event_id, heat_id, athlete_id, partner_athlete_id, display_name, partner_name, "
-        "email, bib_number, division, age_category, volunteer_name, judge_pin, status, notes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)",
+        "INSERT INTO hyrox_entries (event_id, heat_id, athlete_id, partner_athlete_id, display_name, first_name, last_name, dob, "
+        "partner_name, partner_first_name, partner_last_name, partner_dob, partner_email, email, bib_number, division, age_category, "
+        "volunteer_name, judge_pin, status, notes) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)",
         (
             event_id,
             heat_id,
             athlete_id,
             partner_athlete_id,
             display_name,
+            first_name,
+            last_name,
+            dob,
             partner_name,
+            partner_first_name,
+            partner_last_name,
+            partner_dob,
+            partner_email,
             email,
             bib_number,
             division,
@@ -2663,22 +2855,34 @@ def _auto_map_csv_row(raw_row, custom_map=None):
         return ""
 
     full_name = _pick("display_name", ["name", "full_name", "athlete", "athlete_name", "client_name", "customer_name", "member_name", "display_name", "customer"])
-    first_name = _pick("first_name", ["first_name", "firstname", "given_name", "first", "customer_first_name"])
-    last_name = _pick("last_name", ["last_name", "lastname", "surname", "family_name", "last", "customer_last_name"])
+    first_name = _pick("first_name", ["first_name", "firstname", "given_name", "first", "customer_first_name", "athlete_first_name"])
+    last_name = _pick("last_name", ["last_name", "lastname", "surname", "family_name", "last", "customer_last_name", "athlete_last_name"])
     if not full_name and (first_name or last_name):
         full_name = f"{first_name} {last_name}".strip()
 
+    partner_first_name = _pick("partner_first_name", ["partner_first_name", "partner_first", "partner_firstname", "teammate_first_name", "athlete_2_first_name"])
+    partner_last_name = _pick("partner_last_name", ["partner_last_name", "partner_last", "partner_lastname", "partner_surname", "teammate_last_name", "athlete_2_last_name"])
+    partner_name = _pick("partner_name", ["partner_name", "partner", "doubles_partner", "teammate", "athlete_2"])
+    if not partner_name and (partner_first_name or partner_last_name):
+        partner_name = f"{partner_first_name} {partner_last_name}".strip()
+
     return {
         "display_name": full_name,
+        "first_name": first_name,
+        "last_name": last_name,
         "email": _pick("email", ["email", "email_address", "customer_email", "e_mail"]),
-        "dob": _pick("dob", ["dob", "date_of_birth", "birth_date", "birthdate", "birthday"]),
+        "dob": _pick("dob", ["dob", "date_of_birth", "birth_date", "birthdate", "birthday", "athlete_dob"]),
         "age_category": _pick("age_category", ["age_category", "age_group", "age", "age_cat", "category_age"]),
         "division": _pick("division", [
             "division", "category", "race_division", "hyrox_division", "ticket_type",
             "class_type", "membership", "offering", "offering_type", "offering_name",
             "event_name", "class_name", "customer_membership",
         ]),
-        "partner_name": _pick("partner_name", ["partner_name", "partner", "doubles_partner", "teammate", "athlete_2"]),
+        "partner_name": partner_name,
+        "partner_first_name": partner_first_name,
+        "partner_last_name": partner_last_name,
+        "partner_dob": _pick("partner_dob", ["partner_dob", "partner_date_of_birth", "partner_birth_date", "partner_birthday", "teammate_dob", "athlete_2_dob"]),
+        "partner_email": _pick("partner_email", ["partner_email", "teammate_email", "athlete_2_email"]),
         "heat_time": _normalize_heat_time_str(_pick("heat_time", [
             "heat_time", "wave_time", "start_time", "heat", "wave", "time_slot",
             "session_time", "event_time", "starts", "starts_at", "local_starts_at", "time",
@@ -2743,33 +2947,67 @@ def api_import_csv(event_id):
 
 
 def _apply_entry_patch(db, row, data):
-    entry_id = row["id"]
-    new_division = normalize_division(data.get("division", row["division"]))
+    r_d = dict(row)
+    entry_id = r_d["id"]
+    new_division = normalize_division(data.get("division", r_d["division"]))
     is_doubles_div = bool(HYROX_DIVISIONS.get(new_division, {}).get("is_doubles"))
-    new_age_cat = normalize_age_category(data.get("age_category", row["age_category"]))
-    new_display_name = (data.get("display_name", row["display_name"]) or "").strip() or row["display_name"]
-    if "partner_name" in data:
-        new_partner_name = (data.get("partner_name") or "").strip()
+
+    # Athlete 1 first_name, last_name, display_name, dob
+    has_fn_ln = ("first_name" in data) or ("last_name" in data)
+    raw_fn = (data.get("first_name", r_d.get("first_name") or "") or "").strip()
+    raw_ln = (data.get("last_name", r_d.get("last_name") or "") or "").strip()
+    if has_fn_ln and (raw_fn or raw_ln):
+        new_first_name, new_last_name, new_display_name = _split_first_last_name("", raw_fn, raw_ln)
     else:
-        new_partner_name = (row["partner_name"] or "").strip()
+        raw_disp = (data.get("display_name", r_d["display_name"]) or "").strip() or r_d["display_name"]
+        new_first_name, new_last_name, new_display_name = _split_first_last_name(raw_disp)
+
+    # Partner first_name, last_name, partner_name, partner_dob
+    has_pfn_pln = ("partner_first_name" in data) or ("partner_last_name" in data)
+    raw_pfn = (data.get("partner_first_name", r_d.get("partner_first_name") or "") or "").strip()
+    raw_pln = (data.get("partner_last_name", r_d.get("partner_last_name") or "") or "").strip()
+    if has_pfn_pln:
+        new_partner_first, new_partner_last, new_partner_name = _split_first_last_name("", raw_pfn, raw_pln)
+    elif "partner_name" in data:
+        new_partner_first, new_partner_last, new_partner_name = _split_first_last_name((data.get("partner_name") or "").strip())
+    else:
+        new_partner_first, new_partner_last, new_partner_name = _split_first_last_name(
+            (r_d.get("partner_name") or "").strip(),
+            r_d.get("partner_first_name") or "",
+            r_d.get("partner_last_name") or "",
+        )
 
     # If the Race Director edited combined 'Athlete 1 & Athlete 2' inline or switched between Doubles and Solo:
     if not is_doubles_div:
         if " & " in new_display_name:
             new_display_name = new_display_name.split(" & ", 1)[0].strip() or new_display_name
+            new_first_name, new_last_name, new_display_name = _split_first_last_name(new_display_name)
         new_partner_name = ""
-    elif " & " in new_display_name and "partner_name" not in data:
+        new_partner_first = ""
+        new_partner_last = ""
+    elif " & " in new_display_name and "partner_name" not in data and not has_pfn_pln:
         parts = [p.strip() for p in new_display_name.split(" & ", 1)]
         if parts[0]:
-            new_display_name = parts[0]
-            new_partner_name = parts[1] if len(parts) > 1 else ""
-    new_email = (data.get("email", row["email"]) or "").strip().lower()
-    new_bib = str(data.get("bib_number", row["bib_number"]) or "").strip() or row["bib_number"]
-    new_volunteer = (data.get("volunteer_name", row["volunteer_name"]) or "").strip()
-    new_pin = str(data.get("judge_pin", row["judge_pin"]) or "").strip()
-    new_status = (data.get("status", row["status"]) or "scheduled").strip()
-    new_notes = (data.get("notes", row["notes"]) or "").strip()
-    new_wb_reps = int(data.get("wall_ball_reps", row["wall_ball_reps"] or 0) or 0)
+            new_first_name, new_last_name, new_display_name = _split_first_last_name(parts[0])
+            new_partner_first, new_partner_last, new_partner_name = _split_first_last_name(parts[1] if len(parts) > 1 else "")
+
+    new_dob = (data.get("dob", r_d.get("dob") or "") or "").strip()
+    new_partner_dob = (data.get("partner_dob", r_d.get("partner_dob") or "") or "").strip() if new_partner_name else ""
+    new_partner_email = (data.get("partner_email", r_d.get("partner_email") or "") or "").strip().lower() if new_partner_name else ""
+    if "dob" in data and new_dob:
+        new_age_cat = normalize_age_category(new_dob)
+    elif "age_category" in data and data.get("age_category"):
+        new_age_cat = normalize_age_category(data.get("age_category"))
+    else:
+        new_age_cat = normalize_age_category(new_dob or r_d["age_category"])
+    partner_age_cat = normalize_age_category(new_partner_dob or new_age_cat)
+    new_email = (data.get("email", r_d["email"]) or "").strip().lower()
+    new_bib = str(data.get("bib_number", r_d["bib_number"]) or "").strip() or r_d["bib_number"]
+    new_volunteer = (data.get("volunteer_name", r_d["volunteer_name"]) or "").strip()
+    new_pin = str(data.get("judge_pin", r_d["judge_pin"]) or "").strip()
+    new_status = (data.get("status", r_d["status"]) or "scheduled").strip()
+    new_notes = (data.get("notes", r_d["notes"]) or "").strip()
+    new_wb_reps = int(data.get("wall_ball_reps", r_d["wall_ball_reps"] or 0) or 0)
 
     # Support creating/assigning a custom 1:1 time slot on the fly if custom_slot_time is provided
     custom_slot_time = _normalize_heat_time_str(data.get("custom_slot_time") or data.get("heat_time") or "")
@@ -2777,17 +3015,17 @@ def _apply_entry_patch(db, row, data):
     if custom_slot_time and re.match(r"^\d{2}:\d{2}$", custom_slot_time):
         existing_heat = db.execute(
             "SELECT id FROM hyrox_heats WHERE event_id=? AND day_number=? AND start_time=? LIMIT 1",
-            (row["event_id"], custom_slot_day, custom_slot_time)
+            (r_d["event_id"], custom_slot_day, custom_slot_time)
         ).fetchone()
         if existing_heat:
             new_heat_id = existing_heat["id"]
         else:
-            ev_row = db.execute("SELECT * FROM hyrox_events WHERE id=?", (row["event_id"],)).fetchone()
+            ev_row = db.execute("SELECT * FROM hyrox_events WHERE id=?", (r_d["event_id"],)).fetchone()
             ev_d = dict(ev_row) if ev_row else {}
             slot_date = (ev_d.get("end_date") if custom_slot_day == 2 else ev_d.get("event_date")) or ""
             max_h = db.execute(
                 "SELECT COALESCE(MAX(heat_number), 0) as m FROM hyrox_heats WHERE event_id=?",
-                (row["event_id"],)
+                (r_d["event_id"],)
             ).fetchone()["m"]
             h_num = max_h + 1
             div_label = HYROX_DIVISIONS.get(new_division, {}).get("label", "")
@@ -2795,11 +3033,11 @@ def _apply_entry_patch(db, row, data):
             cur_h = db.execute(
                 "INSERT INTO hyrox_heats (event_id, heat_number, day_number, slot_date, division_block, transition_buffer_mins, name, start_time, max_lanes, status) "
                 "VALUES (?, ?, ?, ?, ?, 0, ?, ?, 1, 'scheduled')",
-                (row["event_id"], h_num, custom_slot_day, slot_date, new_division, h_name, custom_slot_time)
+                (r_d["event_id"], h_num, custom_slot_day, slot_date, new_division, h_name, custom_slot_time)
             )
             new_heat_id = cur_h.lastrowid
     else:
-        new_heat_id = data.get("heat_id", row["heat_id"])
+        new_heat_id = data.get("heat_id", r_d["heat_id"])
         if new_heat_id == "" or new_heat_id == 0:
             new_heat_id = None
         elif new_heat_id is not None:
@@ -2808,11 +3046,22 @@ def _apply_entry_patch(db, row, data):
     new_athlete_id = find_or_create_athlete(
         db,
         full_name=new_display_name,
+        first_name=new_first_name,
+        last_name=new_last_name,
         email=new_email,
+        dob=new_dob,
         age_category=new_age_cat,
-    ) or row["athlete_id"]
+    ) or r_d["athlete_id"]
     new_partner_athlete_id = (
-        find_or_create_athlete(db, full_name=new_partner_name, age_category=new_age_cat)
+        find_or_create_athlete(
+            db,
+            full_name=new_partner_name,
+            first_name=new_partner_first,
+            last_name=new_partner_last,
+            email=new_partner_email,
+            dob=new_partner_dob,
+            age_category=partner_age_cat,
+        )
         if new_partner_name
         else None
     )
@@ -2821,14 +3070,14 @@ def _apply_entry_patch(db, row, data):
         p_val = data.get("penalty_ms") if "penalty_ms" in data else data.get("penalty_str")
         new_penalty = parse_duration_to_ms(p_val) or 0
     else:
-        new_penalty = int(row["penalty_ms"] or 0)
+        new_penalty = int(r_d["penalty_ms"] or 0)
 
     same_heat_volunteer_warning = None
     if new_volunteer and new_heat_id:
         conflict = db.execute(
             "SELECT display_name, bib_number FROM hyrox_entries "
             "WHERE event_id=? AND heat_id=? AND LOWER(volunteer_name)=? AND id!=? LIMIT 1",
-            (row["event_id"], new_heat_id, new_volunteer.lower(), entry_id)
+            (r_d["event_id"], new_heat_id, new_volunteer.lower(), entry_id)
         ).fetchone()
         if conflict:
             same_heat_volunteer_warning = (
@@ -2836,7 +3085,8 @@ def _apply_entry_patch(db, row, data):
             )
 
     db.execute(
-        "UPDATE hyrox_entries SET heat_id=?, athlete_id=?, partner_athlete_id=?, display_name=?, partner_name=?, "
+        "UPDATE hyrox_entries SET heat_id=?, athlete_id=?, partner_athlete_id=?, display_name=?, first_name=?, last_name=?, dob=?, "
+        "partner_name=?, partner_first_name=?, partner_last_name=?, partner_dob=?, partner_email=?, "
         "email=?, bib_number=?, division=?, age_category=?, volunteer_name=?, judge_pin=?, status=?, "
         "penalty_ms=?, wall_ball_reps=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         (
@@ -2844,7 +3094,14 @@ def _apply_entry_patch(db, row, data):
             new_athlete_id,
             new_partner_athlete_id,
             new_display_name,
+            new_first_name,
+            new_last_name,
+            new_dob,
             new_partner_name,
+            new_partner_first,
+            new_partner_last,
+            new_partner_dob,
+            new_partner_email,
             new_email,
             new_bib,
             new_division,
@@ -3708,14 +3965,44 @@ def map_teamup_attendance_to_entry(att_obj):
         or "30-34"
     )
 
+    partner_first_name = (
+        att_obj.get("partner_first_name")
+        or custom_fields.get("partner_first_name")
+        or custom_fields.get("partner_first")
+        or custom_fields.get("teammate_first_name")
+        or ""
+    ).strip()
+    partner_last_name = (
+        att_obj.get("partner_last_name")
+        or custom_fields.get("partner_last_name")
+        or custom_fields.get("partner_last")
+        or custom_fields.get("partner_surname")
+        or custom_fields.get("teammate_last_name")
+        or ""
+    ).strip()
     partner_name = (
         att_obj.get("partner_name")
         or custom_fields.get("partner_name")
         or custom_fields.get("partner")
         or custom_fields.get("doubles_partner")
         or custom_fields.get("teammate")
+        or f"{partner_first_name} {partner_last_name}".strip()
         or ""
     ).strip()
+    partner_dob = (
+        att_obj.get("partner_dob")
+        or custom_fields.get("partner_dob")
+        or custom_fields.get("partner_date_of_birth")
+        or custom_fields.get("partner_birth_date")
+        or custom_fields.get("teammate_dob")
+        or ""
+    ).strip()
+    partner_email = (
+        att_obj.get("partner_email")
+        or custom_fields.get("partner_email")
+        or custom_fields.get("teammate_email")
+        or ""
+    ).strip().lower()
 
     # Gender fallback if event/offering name does not specify a HYROX division
     gender_raw = (
@@ -3849,9 +4136,22 @@ def map_teamup_attendance_to_entry(att_obj):
     if att_obj.get("notes"):
         notes_parts.append(str(att_obj["notes"]).strip())
 
+    fn, ln, full_name = _split_first_last_name(
+        full_name,
+        customer.get("first_name") or att_obj.get("first_name") or "",
+        customer.get("last_name") or att_obj.get("last_name") or "",
+    )
+    pfn, pln, partner_name = _split_first_last_name(partner_name, partner_first_name, partner_last_name)
+
     result = {
         "display_name": full_name,
+        "first_name": fn,
+        "last_name": ln,
         "partner_name": partner_name,
+        "partner_first_name": pfn,
+        "partner_last_name": pln,
+        "partner_dob": partner_dob,
+        "partner_email": partner_email,
         "email": email,
         "dob": str(dob).strip(),
         "age_category": normalize_age_category(age_cat_raw),

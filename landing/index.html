@@ -28,15 +28,15 @@
       padding: 2rem 1.25rem;
     }
     .container {
-      max-width: 980px;
+      max-width: 1120px;
       width: 100%;
       margin: 0 auto;
     }
     .hero {
       text-align: center;
-      padding: 2.5rem 1rem 2.25rem;
+      padding: 2.25rem 1rem 2rem;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      margin-bottom: 2.25rem;
+      margin-bottom: 2rem;
     }
     .brand-pill {
       display: inline-flex;
@@ -73,8 +73,14 @@
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 1.5rem;
+      align-items: stretch;
+    }
+    @media (max-width: 960px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
     }
     .app-card {
       background: var(--surface);
@@ -84,80 +90,109 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      transition: transform 0.15s ease, border-color 0.15s ease;
+      transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .app-card:hover {
       transform: translateY(-3px);
       border-color: var(--green);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    }
+    .card-body {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
     }
     .card-badge {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
       font-size: 0.7rem;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      padding: 0.25rem 0.65rem;
+      padding: 0.28rem 0.7rem;
       border-radius: 6px;
       margin-bottom: 0.9rem;
       width: fit-content;
     }
-    .badge-green { background: rgba(61, 255, 79, 0.15); color: var(--green); }
-    .badge-blue { background: rgba(56, 189, 248, 0.15); color: var(--blue); }
+    .badge-green { background: rgba(61, 255, 79, 0.15); color: var(--green); border: 1px solid rgba(61, 255, 79, 0.3); }
+    .badge-blue { background: rgba(56, 189, 248, 0.15); color: var(--blue); border: 1px solid rgba(56, 189, 248, 0.3); }
     .app-card h2 {
       font-family: 'Barlow Condensed', sans-serif;
       font-style: italic;
       font-size: 2rem;
+      line-height: 1.08;
       text-transform: uppercase;
-      margin-bottom: 0.5rem;
+      margin-bottom: 0.65rem;
+      min-height: 4.35rem;
     }
     .app-card p {
       color: var(--muted);
       font-size: 0.9rem;
       line-height: 1.55;
-      margin-bottom: 1.35rem;
+      margin-bottom: 1.25rem;
+      min-height: 5.6rem;
     }
     .feature-list {
       list-style: none;
       margin-bottom: 1.5rem;
       display: grid;
-      gap: 0.45rem;
+      gap: 0.55rem;
       font-size: 0.84rem;
+      line-height: 1.4;
       color: #cbd5e1;
+      margin-top: auto;
+    }
+    .feature-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.45rem;
     }
     .btn-row {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.6rem;
+      flex-direction: column;
+      gap: 0.55rem;
+      width: 100%;
+      margin-top: auto;
+    }
+    .btn-sub-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 0.55rem;
+      width: 100%;
     }
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 0.4rem;
-      padding: 0.7rem 1.1rem;
+      gap: 0.45rem;
+      width: 100%;
+      height: 44px;
+      padding: 0 1rem;
       border-radius: 10px;
       font-weight: 800;
       font-size: 0.85rem;
       text-decoration: none;
+      white-space: nowrap;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: var(--surface-2);
       color: var(--text);
-      transition: opacity 0.15s ease;
+      transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
     }
-    .btn:hover { opacity: 0.92; }
+    .btn:hover {
+      opacity: 0.94;
+      border-color: rgba(61, 255, 79, 0.45);
+    }
     .btn-primary {
       background: var(--green);
       color: #041006;
       border-color: var(--green);
-      flex: 1;
     }
     .btn-blue {
-      background: var(--blue);
-      color: #04131d;
-      border-color: var(--blue);
-      flex: 1;
+      background: var(--green);
+      color: #041006;
+      border-color: var(--green);
     }
-    footer {
+    footer, .cs-app-footer {
       text-align: center;
       color: var(--muted);
       font-size: 0.78rem;
@@ -181,61 +216,68 @@
     <main class="grid">
       <!-- CS Fitness TV Display & CMS -->
       <section class="app-card">
-        <div>
-          <span class="card-badge badge-blue">Main Gym · /tv</span>
+        <div class="card-body">
+          <span class="card-badge badge-green">Main Gym · /tv</span>
           <h2>CS Fitness Gym TV &amp; CMS</h2>
           <p>Live studio workout screen display and coach schedule management system for CS Fitness classes, blocks, and session overrides.</p>
           <ul class="feature-list">
-            <li>📺 Fullscreen Live Gym TV Workout Display</li>
-            <li>🗓️ Weekly Class Schedule &amp; Calendar Override CMS</li>
-            <li>⚡ Instant Session Publishing &amp; TV Controls</li>
+            <li><span>📺</span><span>Fullscreen Live Gym TV Workout Display</span></li>
+            <li><span>🗓️</span><span>Weekly Class Schedule &amp; Calendar Override CMS</span></li>
+            <li><span>⚡</span><span>Instant Session Publishing &amp; TV Controls</span></li>
           </ul>
         </div>
         <div class="btn-row">
-          <a href="/cms" class="btn btn-blue">⚙️ Open TV CMS</a>
-          <a href="/display" class="btn">📺 Live TV Display</a>
+          <a href="/cms" class="btn btn-primary">⚙️ Open TV CMS</a>
+          <div class="btn-sub-row">
+            <a href="/display" class="btn">📺 Live TV Display</a>
+          </div>
         </div>
       </section>
 
+      <!-- Class Studio & Workout Builder -->
       <section class="app-card">
-        <div>
-          <span class="card-badge badge-blue">Class Studio · /classes</span>
+        <div class="card-body">
+          <span class="card-badge badge-green">Class Studio · /classes</span>
           <h2>Class TV &amp; Workout Builder</h2>
           <p>Choose your class, update the workout on your phone and publish to the portrait class TV. Separate from the main gym display.</p>
           <ul class="feature-list">
-            <li>Reusable class templates &amp; quick exercise selection</li>
-            <li>Reps, time, calories &amp; one-tap TV publishing</li>
-            <li>Portrait display with sideways-TV rotation</li>
+            <li><span>📋</span><span>Reusable Class Templates &amp; Quick Exercise Selection</span></li>
+            <li><span>⚡</span><span>Reps, Time, Calories &amp; One-Tap TV Publishing</span></li>
+            <li><span>📺</span><span>Portrait Display with Sideways-TV Rotation</span></li>
           </ul>
         </div>
         <div class="btn-row">
-          <a href="/classes" class="btn btn-blue">Program a Class</a>
-          <a href="/classes/display" class="btn">Class TV Display</a>
+          <a href="/classes" class="btn btn-primary">📋 Program a Class</a>
+          <div class="btn-sub-row">
+            <a href="/classes/display" class="btn">📺 Class TV Display</a>
+          </div>
         </div>
       </section>
 
       <!-- CS Performance HYROX Race Sim -->
       <section class="app-card">
-        <div>
+        <div class="card-body">
           <span class="card-badge badge-green">Race Sim · /hyrox</span>
           <h2>CS Performance HYROX Race Sim</h2>
-          <p>2-day 16-split HYROX simulation platform across all 9 divisions with 1:1 athlete/volunteer slots, equipment weight-changeover buffers, instant judge timer with live 1.2 km run pace, and HYROX App / Roxfit split breakdown.</p>
+          <p>2-day 16-split HYROX simulation platform across all 9 divisions with 1:1 athlete/volunteer slots, equipment weight-changeover blocks, and live judge timing.</p>
           <ul class="feature-list">
-            <li>🏁 2-Day Schedule, 9 Divisions &amp; Weight-Changeover Blocks</li>
-            <li>⏱️ Instant Volunteer Judge Timer + Live Run Split &amp; Pace</li>
-            <li>📺 HYROX App Live TV Broadcast &amp; CS Logo Finisher Cards</li>
+            <li><span>🏁</span><span>2-Day Schedule, 9 Divisions &amp; Weight-Changeover Blocks</span></li>
+            <li><span>⏱️</span><span>Instant Volunteer Judge Timer + Live Run Split &amp; Pace</span></li>
+            <li><span>📺</span><span>HYROX App Live TV Broadcast &amp; CS Logo Finisher Cards</span></li>
           </ul>
         </div>
         <div class="btn-row">
           <a href="/hyrox/admin" class="btn btn-primary">🏁 Race Console</a>
-          <a href="/hyrox/judge" class="btn">⏱️ Volunteer Judge</a>
-          <a href="/hyrox/tv" class="btn">📺 HYROX Live TV</a>
+          <div class="btn-sub-row">
+            <a href="/hyrox/judge" class="btn">⏱️ Volunteer Judge</a>
+            <a href="/hyrox/tv" class="btn">📺 HYROX Live TV</a>
+          </div>
         </div>
       </section>
     </main>
   </div>
 
-  <footer>
+  <footer class="cs-app-footer">
     Powered by <strong>Taylor Fitness</strong> · <a href="https://taylorfitness.co.uk" style="color:var(--green);text-decoration:none">taylorfitness.co.uk</a> · CS Fitness Gym TV &amp; HYROX Platform
   </footer>
 </body>

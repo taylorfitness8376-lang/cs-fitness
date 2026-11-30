@@ -1297,6 +1297,130 @@ def test_confirmed_13_road_to_glasgow_signups_enrichment(client):
     assert "keep transitions under 10s on Runs 5-7 and breathe rhythmically on Wall Balls." in results_html
 
 
+def test_spreadsheet_athlete_partner_dob_equipment_rigs_and_footer(client):
+    """
+    Verify:
+      1. Separate First Name, Last Name, and DOB columns for both Athlete 1 and Partner (Athlete 2)
+         are saved, inline-editable, and tracked across sims even when racing first as a Partner
+         and later as Athlete 1.
+      2. Equipment Weight Rigs (rig_1_female_open, rig_2_open_heavy, rig_3_men_pro) and spreadsheet
+         Group By modes (day_time, weight_rig, category, flat) are exposed in state & /hyrox/admin.
+      3. Consistent Taylor Fitness footer (.cs-app-footer) and 3-column Hub UI appear across surfaces.
+    """
+    ev1 = client.post(
+        "/api/hyrox/events",
+        json={"name": "Sim 1 — Doubles Baseline", "event_date": "2026-10-10", "first_wave_time": "10:00", "num_waves": 2},
+    ).get_json()
+    ev2 = client.post(
+        "/api/hyrox/events",
+        json={"name": "Sim 2 — Solo Progression", "event_date": "2026-12-05", "first_wave_time": "14:00", "num_waves": 2},
+    ).get_json()
+
+    # Sim 1: Jamie Kerr races as Partner (Athlete 2) in Male Doubles with separate first_name, last_name, dob
+    e1_resp = client.post(
+        f"/api/hyrox/events/{ev1['id']}/entries",
+        json={
+            "first_name": "Callum",
+            "last_name": "Reid",
+            "dob": "1992-04-12",
+            "partner_first_name": "Jamie",
+            "partner_last_name": "Kerr",
+            "partner_dob": "1994-08-22",
+            "division": "men_doubles",
+        },
+    )
+    assert e1_resp.status_code == 201
+    e1 = e1_resp.get_json()
+    assert e1["first_name"] == "Callum"
+    assert e1["last_name"] == "Reid"
+    assert e1["dob"] == "1992-04-12"
+    assert e1["age_category"] == "30-34"
+    assert e1["partner_first_name"] == "Jamie"
+    assert e1["partner_last_name"] == "Kerr"
+    assert e1["partner_dob"] == "1994-08-22"
+    assert e1["partner_age_category"] == "30-34"
+    assert e1["rig_key"] == "rig_2_open_heavy"
+
+    # Mark Sim 1 finished
+    client.put(
+        f"/api/hyrox/entries/{e1['id']}/splits",
+        json={
+            "status": "finished",
+            "splits": [{"split_index": i, "duration_str": "04:00"} for i in range(1, 17)],
+        },
+    )
+
+    # Sim 2: Jamie Kerr now signs up as Solo (Athlete 1) matched by (first_name, last_name, dob)
+    e2_resp = client.post(
+        f"/api/hyrox/events/{ev2['id']}/entries",
+        json={
+            "first_name": "Jamie",
+            "last_name": "Kerr",
+            "dob": "1994-08-22",
+            "division": "men_open",
+        },
+    )
+    assert e2_resp.status_code == 201
+    e2 = e2_resp.get_json()
+    assert e2["athlete_id"] == e1["partner_athlete_id"]
+
+    # Inline spreadsheet patch updating First Name, Last Name, DOB, Partner First/Last/DOB
+    patch_resp = client.put(
+        f"/api/hyrox/entries/{e1['id']}",
+        json={
+            "first_name": "Callum",
+            "last_name": "Reid-Smith",
+            "dob": "1985-01-15",
+            "partner_first_name": "Jamie",
+            "partner_last_name": "Kerr",
+            "partner_dob": "1994-08-22",
+            "division": "men_pro_doubles",
+        },
+    )
+    assert patch_resp.status_code == 200
+    patched = patch_resp.get_json()
+    assert patched["last_name"] == "Reid-Smith"
+    assert patched["display_name"] == "Callum Reid-Smith"
+    assert patched["dob"] == "1985-01-15"
+    assert patched["age_category"] == "40-44"
+    assert patched["rig_key"] == "rig_3_men_pro"
+
+    # Verify equipment_rigs in event state
+    state2 = client.get(f"/api/hyrox/events/{ev2['id']}/state").get_json()
+    assert "equipment_rigs" in state2
+    assert set(state2["equipment_rigs"].keys()) == {
+        "rig_1_female_open",
+        "rig_2_open_heavy",
+        "rig_3_men_pro",
+    }
+
+    # Verify /hyrox/admin spreadsheet columns, group-by selector, and footer
+    admin_html = client.get("/hyrox/admin").get_data(as_text=True)
+    for expected in (
+        "First Name",
+        "Last Name",
+        "DOB",
+        "Partner First",
+        "Partner Last",
+        "Partner DOB",
+        'id="group-by-mode"',
+        'value="day_time"',
+        'value="weight_rig"',
+        'class="cs-app-footer"',
+        "taylorfitness.co.uk",
+    ):
+        assert expected in admin_html
+
+    # Verify footer & consistent hub across app routes
+    for route in ("/", "/hyrox/judge", "/hyrox/tv", "/hyrox/tv/finisher", "/display"):
+        r = client.get(route)
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert 'class="cs-app-footer"' in html
+        assert "taylorfitness.co.uk" in html
+
+
+
 
 
 
