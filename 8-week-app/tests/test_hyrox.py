@@ -370,7 +370,7 @@ def test_historical_progression_and_web_surfaces(client):
     assert b"/static/logo.jpg" in tv_resp.data
     assert b"DIVISION LEADERBOARD" not in tv_resp.data
 
-    # Surface 3B: TV 2 — Finisher Social Shot TV (/hyrox/tv/finisher)
+    # Surface 3B: TV 2 — Results & Finisher Certificates TV (/hyrox/tv/finisher)
     tv_fin_resp = client.get(f"/hyrox/tv/finisher?entry={ewan['id']}")
     assert tv_fin_resp.status_code == 200
     assert b"/static/logo.jpg" in tv_fin_resp.data
@@ -378,6 +378,12 @@ def test_historical_progression_and_web_surfaces(client):
     assert b"TRAIN HARD &amp; BE SOUND" in tv_fin_resp.data
     assert b"HYROX SIM" in tv_fin_resp.data
     assert b"OFFICIAL FINISHER TIME" in tv_fin_resp.data
+    assert b"Results View" in tv_fin_resp.data
+    assert b"Finisher Certificate" in tv_fin_resp.data
+    assert b"Auto-Cycle: Last Hour (30s)" in tv_fin_resp.data
+    assert b"CYCLE_INTERVAL_MS = 30000" in tv_fin_resp.data
+    assert b"LAST_HOUR_WINDOW_MS = 60 * 60 * 1000" in tv_fin_resp.data
+    assert b"openCertificateForEntry" in tv_fin_resp.data
     assert b"CS Hub" in tv_fin_resp.data
 
     # Surface 4: Athlete Results & Social Finisher Card
