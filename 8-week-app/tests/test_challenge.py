@@ -1809,3 +1809,11 @@ def test_streamlined_admin_portal_no_dummy_users_threaded_comments_and_voice_not
     assert "Listened to the voice note" in share_after
     assert sample_voice_note in share_after
 
+    # 7. Verify post-Week-8 wrap-up dates (e.g. 2026-12-14) clamp to Week 8 so Week 8 photos can be uploaded without falling back to Week 0
+    client.post("/api/challenge/auth/login", json={"email": "taylor.ewan@gmail.com"})
+    ov_wk8 = client.get("/api/challenge/overview?date=2026-12-14").get_json()
+    assert ov_wk8["week_info"]["week_num"] == 8
+    assert ov_wk8["week_info"]["sheet_week_num"] == 8
+    assert ov_wk8["current_week_sheet"]["week_num"] == 8
+
+

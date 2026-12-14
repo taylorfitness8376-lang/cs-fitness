@@ -542,8 +542,8 @@ def _compute_week_and_day(start_date_str, target_date_str):
             "step_target": 10000,
             "is_pre_coaching": True,
         }
-    wk = min(12, max(1, (diff_days // 7) + 1))
-    day_in_wk = (diff_days % 7) + 1
+    wk = min(8, max(1, (diff_days // 7) + 1))
+    day_in_wk = min(7, (diff_days % 7) + 1) if diff_days < 56 else 7
     step_target = 10000 + (min(8, wk) - 1) * 1000
     return {
         "week_num": wk,
@@ -823,6 +823,7 @@ def _sync_checkin_from_activities(db, date_str, profile_id=1):
 
 def _build_week_sheet(db, profile, week_num):
     """Build exact 7-day CHECK IN Comp Based table (Saturday -> Friday ending on Friday check-in) for week_num."""
+    week_num = max(0, min(8, int(week_num or 0)))
     start_str = profile.get("start_date", "2026-10-19")[:10]
     dt_start = datetime.strptime(start_str, "%Y-%m-%d")
     if int(week_num) == 0:

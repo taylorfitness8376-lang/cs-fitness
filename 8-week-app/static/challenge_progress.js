@@ -3,7 +3,17 @@ window.PROGRESS_SUMMARY = null;
 
 function getActiveSheetWeek() {
   const sel = document.getElementById('ci-week-select');
-  return sel ? parseInt(sel.value || '0', 10) : 0;
+  if (sel && sel.value !== '' && !isNaN(parseInt(sel.value, 10))) {
+    return Math.min(8, Math.max(0, parseInt(sel.value, 10)));
+  }
+  const opSel = document.getElementById('op-week-select');
+  if (opSel && opSel.value !== '' && !isNaN(parseInt(opSel.value, 10))) {
+    return Math.min(8, Math.max(0, parseInt(opSel.value, 10)));
+  }
+  const sheetWk = (typeof STATE !== 'undefined' && STATE?.overview?.week_info?.sheet_week_num != null)
+    ? Number(STATE.overview.week_info.sheet_week_num)
+    : 8;
+  return Math.min(8, Math.max(0, isNaN(sheetWk) ? 8 : sheetWk));
 }
 
 async function initRealDataAndProgress() {
@@ -633,6 +643,10 @@ function renderThreePhotoSlots() {
           📤 ${recActive ? 'Replace' : 'Upload'} ${pose} (${wk === 0 ? 'Start' : 'Wk ' + wk})
           <input type="file" accept="image/*,.heic,.heif,.HEIC,.HEIF" style="display:none" onchange="handlePoseFileSelect(event, ${wk}, '${pose}')"/>
         </label>
+        ${(wk !== wkB && wkB >= 2) ? `<label class="btn btn-blue btn-sm" style="cursor:pointer;font-size:0.7rem;padding:3px 9px">
+          📤 ${pB ? 'Replace' : 'Upload'} ${pose} (Wk ${wkB})
+          <input type="file" accept="image/*,.heic,.heif,.HEIC,.HEIF" style="display:none" onchange="handlePoseFileSelect(event, ${wkB}, '${pose}')"/>
+        </label>` : ''}
         ${recActive ? `<button type="button" class="btn btn-sm" style="padding:3px 7px;font-size:0.66rem;color:#fca5a5" onclick="deletePosePhoto(${wk}, '${pose}')" title="Remove ${pose} photo">🗑️</button>` : ''}
       </div>
     </div>`;
@@ -4244,7 +4258,7 @@ function renderOnePagerWeekly() {
           : `<div style="height:110px;border-radius:7px;border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;font-size:0.68rem;color:var(--muted);margin-bottom:5px">No ${pose}</div>`}
         <div style="display:flex;gap:4px;justify-content:center">
           <label class="btn btn-green btn-sm" style="cursor:pointer;padding:0.25rem 0.5rem;font-size:0.68rem">
-            📤 ${rec ? 'Replace' : 'Upload'}
+            📤 ${rec ? 'Replace' : 'Upload'} (${wk === 0 ? 'Start' : 'Wk ' + wk})
             <input type="file" accept="image/*,.heic,.heif,.HEIC,.HEIF" style="display:none" onchange="handlePoseFileSelect(event, ${wk}, '${pose}')"/>
           </label>
           ${rec ? `<button type="button" class="btn btn-sm" style="padding:0.2rem 0.4rem;font-size:0.65rem" onclick="openPhotoCompareModal('${pose}')">⛶</button>` : ''}

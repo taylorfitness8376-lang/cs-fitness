@@ -188,7 +188,7 @@ async function loadOverview(dateOverride) {
   renderIntegrationsAndStaples(data);
 
   // Automatically sync Check-In Sheet, Workouts & 1-Pager week selectors with the active date's week!
-  const rawSheetWk = data.week_info && data.week_info.sheet_week_num != null ? data.week_info.sheet_week_num : 0;
+  const rawSheetWk = Math.min(8, Math.max(0, Number(data.week_info && data.week_info.sheet_week_num != null ? data.week_info.sheet_week_num : 0)));
   let effectiveSheetWk = rawSheetWk;
   const targetDayOfWeek = new Date(targetDate + "T12:00:00Z").getUTCDay(); // 6 = Sat, 0 = Sun
   const photosList = data.progress_photos || [];
@@ -196,8 +196,8 @@ async function loadOverview(dateOverride) {
     window._userSelectedCheckinWeek = null;
   }
   if (window._userSelectedCheckinWeek != null) {
-    effectiveSheetWk = Number(window._userSelectedCheckinWeek);
-  } else if ((targetDayOfWeek === 6 || targetDayOfWeek === 0) && rawSheetWk >= 2 && targetDate === todayIso) {
+    effectiveSheetWk = Math.min(8, Math.max(0, Number(window._userSelectedCheckinWeek)));
+  } else if ((targetDayOfWeek === 6 || targetDayOfWeek === 0) && rawSheetWk >= 2 && rawSheetWk < 8 && targetDate === todayIso) {
     const prevWk = rawSheetWk - 1;
     const prevWkPhotos = photosList.filter((p) => Number(p.week_num) === prevWk && p.photo_data_url).length;
     const curWkPhotos = photosList.filter((p) => Number(p.week_num) === rawSheetWk && p.photo_data_url).length;
