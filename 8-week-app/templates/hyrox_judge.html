@@ -866,14 +866,40 @@
 
   <!-- VIEW 1: DIRECT ATHLETE / PAIR SELECTOR (NO PIN REQUIRED) -->
   <div id="selector-view" style="display:none">
+    <details class="card" style="padding:0.65rem 0.85rem;margin-bottom:0.6rem;border-color:rgba(250,204,21,0.35);background:rgba(250,204,21,0.05)">
+      <summary style="cursor:pointer;font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:0.95rem;color:var(--yellow);letter-spacing:0.04em;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center">
+        <span>📋 Judging &amp; Athlete Briefing — Iron Works</span>
+        <span style="font-size:0.72rem;color:var(--muted);font-family:'Inter',sans-serif;font-weight:700">Tap to view checklist</span>
+      </summary>
+      <div style="margin-top:0.55rem;font-size:0.76rem;line-height:1.45;color:#e5e7eb;display:grid;gap:0.45rem">
+        <div>
+          <strong style="color:var(--green)">Judges Checklist:</strong><br/>
+          • Collect your athlete from the warm-up area (double doors on left at Iron Works — Aesthetics room)<br/>
+          • Take their water/gels and set aside for them during the race<br/>
+          • Start them on time &amp; be familiar with setup, distances, and movements<br/>
+          • Tap <strong>🔒 Lock View</strong> once racing begins so you don't accidentally exit the stopwatch
+        </div>
+        <div>
+          <strong style="color:var(--yellow)">Important Safety &amp; Weather:</strong><br/>
+          • Keep gym entrances and emergency exit doors clear at all times (area will be busy)<br/>
+          • Athletes arrive 30 mins before start time; leave bags in cars where possible<br/>
+          • All stations indoors except Farmers Carry (if weather is poor, spectators support outdoors)
+        </div>
+        <div style="color:#cbd5e1">
+          <strong style="color:var(--blue)">Experienced Judges on Hand to Help:</strong><br/>
+          Kennedie Campbell · SherylF · Jamie Stewart · Kris Anderson · Allen Gibson · Scotty · Natalia Beattie · Ewan Taylor
+        </div>
+      </div>
+    </details>
+
     <div class="card">
       <h2>🏃 Select Athlete or Doubles Pair</h2>
       <p style="font-size:0.78rem;color:var(--muted)">Tap your assigned athlete or pair below to open their live timing console immediately.</p>
 
       <div class="day-pills">
         <button type="button" class="day-pill active" data-day="" onclick="setDayFilter('')">All Days</button>
-        <button type="button" class="day-pill" data-day="1" onclick="setDayFilter('1')">Day 1 (Sat)</button>
-        <button type="button" class="day-pill" data-day="2" onclick="setDayFilter('2')">Day 2 (Sun)</button>
+        <button type="button" class="day-pill" data-day="1" onclick="setDayFilter('1')">Day 1</button>
+        <button type="button" class="day-pill" data-day="2" onclick="setDayFilter('2')">Day 2</button>
       </div>
 
       <div class="filter-grid">

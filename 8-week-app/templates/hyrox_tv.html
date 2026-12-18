@@ -697,10 +697,10 @@
       <button type="button" class="tv-btn" onclick="stepTvSlide(1)" title="Next Slide">▶</button>
       <select id="tv-day-select" class="tv-select" onchange="setDayFilter(this.value)" title="Select Event Day">
         <option value="auto">📅 Auto (Today)</option>
-        <option value="1">📅 Saturday (Day 1)</option>
-        <option value="2">📅 Sunday (Day 2)</option>
+        <option value="1">📅 Day 1</option>
+        <option value="2">📅 Day 2</option>
       </select>
-      <a href="/hyrox/tv/finisher" class="tv-btn" style="text-decoration:none" title="Open TV 2: Results &amp; Certificates">🏅 TV 2: Results</a>
+      <a href="/hyrox/tv/finisher{% if active_event_id %}?event_id={{ active_event_id }}{% endif %}" class="tv-btn" style="text-decoration:none" title="Open Results &amp; Certificates">🏅 Results</a>
       <a href="/" class="tv-btn" style="text-decoration:none" title="Back to CS Hub">🏠 CS Hub</a>
       <div class="tv-clock" id="wall-clock">--:--:--</div>
     </div>
@@ -715,7 +715,7 @@
           <div class="panel-title" id="live-panel-title">LIVE TIMINGS</div>
         </div>
         <div style="display:flex;align-items:center;gap:0.5rem">
-          <span class="page-pill" id="racer-page-badge">SATURDAY (DAY 1)</span>
+          <span class="page-pill" id="racer-page-badge">DAY 1</span>
           <span style="font-size:0.78rem;font-weight:800;color:var(--green)" id="active-count-badge">0 LIVE</span>
         </div>
       </div>
@@ -752,6 +752,9 @@
     };
 
     function getEntryDayNumber(e) {
+      if (e.heat_id && (Number(e.heat_day_number) === 1 || Number(e.heat_day_number) === 2)) {
+        return Number(e.heat_day_number);
+      }
       const hName = String(e.heat_name || '').toLowerCase();
       if (hName.includes('day 2') || hName.includes('sun')) return 2;
       if (hName.includes('day 1') || hName.includes('sat')) return 1;
@@ -772,18 +775,15 @@
         }
         const now = new Date();
         const todayIso = now.toISOString().slice(0, 10);
-        if (tvState.event && tvState.event.end_date && todayIso === tvState.event.end_date) {
+        if (tvState.event && Number(tvState.event.num_days) > 1 && tvState.event.end_date && todayIso === tvState.event.end_date) {
           return 2;
         }
-        if (now.getDay() === 0) {
-          return 2; // Sunday -> Day 2
-        }
       }
-      return 1; // Default Saturday -> Day 1
+      return 1;
     }
 
     function getDayLabel(dayNum) {
-      return dayNum === 2 ? 'SUNDAY (DAY 2)' : 'SATURDAY (DAY 1)';
+      return dayNum === 2 ? 'DAY 2' : 'DAY 1';
     }
 
     function setDayFilter(val) {
@@ -829,8 +829,8 @@
       const daySel = document.getElementById('tv-day-select');
       if (daySel) {
         daySel.options[0].textContent = activeDay === 2
-          ? '📅 Auto (Sunday · Day 2)'
-          : '📅 Auto (Saturday · Day 1)';
+          ? '📅 Auto (Day 2)'
+          : '📅 Auto (Day 1)';
         daySel.value = selectedDayFilter;
       }
       const layoutSel = document.getElementById('tv-layout-select');
@@ -1081,6 +1081,11 @@
               <div class="stat-pill">
                 <div class="stat-pill-lbl">Station Total</div>
                 <div class="stat-pill-val">${e.station_total_formatted || '00:00'}</div>
+              </div>
+
+              <div class="stat-pill" style="border-color:rgba(56,189,248,0.35);">
+                <div class="stat-pill-lbl" style="color:#38bdf8;">${isFinished ? 'Target / PB' : `Proj. Finish · Next ${e.next_expected_gate || 'IN'}`}</div>
+                <div class="stat-pill-val" style="color:#38bdf8;">${isFinished ? (e.target_total_formatted || '--:--') : (e.projected_total_formatted || '--:--')}</div>
               </div>
             </div>
 

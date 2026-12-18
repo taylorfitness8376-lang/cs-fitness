@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CS Performance — HYROX Progressive Sign-Up</title>
+  <style>
+    :root {
+      --bg: #08090c;
+      --surface: #11141b;
+      --surface-2: #171b24;
+      --surface-3: #1e2430;
+      --border: #262d3d;
+      --text: #f3f5f8;
+      --muted: #8b95a7;
+      --neon: #ccff00;
+      --neon-dim: rgba(204, 255, 0, 0.14);
+      --green: #00e676;
+      --amber: #ffab00;
+      --red: #ff5252;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, rgba(204,255,0,0.07), transparent 45%), var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      background: rgba(17, 20, 27, 0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0.75rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      text-decoration: none;
+      color: var(--text);
+    }
+    .brand-badge {
+      background: var(--neon);
+      color: #000;
+      font-weight: 900;
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      padding: 0.3rem 0.55rem;
+      border-radius: 6px;
+    }
+    .brand-title {
+      font-weight: 800;
+      font-size: 0.98rem;
+      letter-spacing: 0.02em;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      padding: 0.5rem 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--neon); color: var(--neon); }
+    .btn-neon {
+      background: var(--neon);
+      color: #000;
+      border-color: var(--neon);
+      font-weight: 800;
+    }
+    .btn-neon:hover {
+      background: #d8ff33;
+      color: #000;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 680px;
+      margin: 1.5rem auto 2.5rem;
+      padding: 0 1rem;
+      flex: 1;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.35rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+    }
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.7rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--neon);
+      background: var(--neon-dim);
+      border: 1px solid rgba(204, 255, 0, 0.3);
+      padding: 0.22rem 0.55rem;
+      border-radius: 999px;
+      margin-bottom: 0.55rem;
+    }
+    h1 {
+      margin: 0 0 0.35rem;
+      font-size: 1.45rem;
+      font-weight: 900;
+      letter-spacing: -0.01em;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin: 0;
+      line-height: 1.45;
+    }
+    .section-title {
+      font-size: 0.95rem;
+      font-weight: 800;
+      margin: 0 0 0.65rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .field-label {
+      display: block;
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    .input, .select {
+      width: 100%;
+      padding: 0.68rem 0.8rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+    .input:focus, .select:focus {
+      outline: none;
+      border-color: var(--neon);
+      box-shadow: 0 0 0 2px rgba(204, 255, 0, 0.18);
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+    @media (max-width: 540px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    /* Progressive Segmented Pills */
+    .pill-group {
+      display: grid;
+      gap: 0.55rem;
+      margin-bottom: 0.9rem;
+    }
+    .pill-group.cols-2 { grid-template-columns: 1fr 1fr; }
+    .pill-group.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .pill-btn {
+      padding: 0.8rem 0.75rem;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.92rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.2rem;
+      text-align: center;
+      transition: all 0.14s ease;
+    }
+    .pill-btn small {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .pill-btn:hover:not(:disabled) {
+      border-color: rgba(204, 255, 0, 0.55);
+    }
+    .pill-btn.active {
+      background: var(--neon-dim);
+      border-color: var(--neon);
+      color: var(--neon);
+      box-shadow: 0 0 0 1px rgba(204, 255, 0, 0.25);
+    }
+    .pill-btn.active small {
+      color: #e6ff80;
+    }
+    .pill-btn:disabled {
+      opacity: 0.32;
+      cursor: not-allowed;
+    }
+
+    /* Age Category Chips */
+    .age-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 0.45rem;
+    }
+    @media (max-width: 520px) {
+      .age-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    .chip-btn {
+      padding: 0.55rem 0.4rem;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: center;
+    }
+    .chip-btn.active {
+      background: var(--neon);
+      color: #000;
+      border-color: var(--neon);
+    }
+
+    .known-athlete-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.8rem 0.95rem;
+      border-radius: 12px;
+      background: rgba(0, 230, 118, 0.1);
+      border: 1px solid rgba(0, 230, 118, 0.35);
+      margin-top: 0.65rem;
+    }
+    .prescription-banner {
+      padding: 0.75rem 0.9rem;
+      border-radius: 11px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .prescription-banner strong {
+      color: var(--neon);
+    }
+    .progressive-collapse {
+      display: none;
+    }
+    .progressive-collapse.open {
+      display: block;
+    }
+    .toast {
+      display: none;
+      padding: 0.9rem 1rem;
+      border-radius: 12px;
+      margin-bottom: 1rem;
+      font-weight: 700;
+      font-size: 0.88rem;
+    }
+    .toast.success {
+      display: block;
+      background: rgba(0, 230, 118, 0.14);
+      border: 1px solid rgba(0, 230, 118, 0.45);
+      color: #69f0ae;
+    }
+    .toast.error {
+      display: block;
+      background: rgba(255, 82, 82, 0.14);
+      border: 1px solid rgba(255, 82, 82, 0.45);
+      color: #ff8a80;
+    }
+    .hub-footer {
+      margin-top: auto;
+      border-top: 1px solid var(--border);
+      padding: 1rem 1.25rem;
+      text-align: center;
+      font-size: 0.76rem;
+      color: var(--muted);
+      background: var(--surface);
+    }
+    .hub-footer a {
+      color: var(--neon);
+      text-decoration: none;
+      margin: 0 0.4rem;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a href="/hyrox" class="brand">
+      <span class="brand-badge">HYROX SIM</span>
+      <span class="brand-title">CS Performance · Progressive Sign-Up</span>
+    </a>
+    <nav class="nav-links">
+      <a href="/hyrox/admin?event_id={{ active_event_id or '' }}" class="btn">📋 Race Director</a>
+      <a href="/hyrox/judge?event_id={{ active_event_id or '' }}" class="btn">⏱ Judge App</a>
+      <a href="/hyrox/tv?event_id={{ active_event_id or '' }}" class="btn">📺 Live TV</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="card">
+      <span class="step-badge">⚡ Progressive Registration · TeamUp Connected</span>
+      <h1 id="event-heading">{{ event.name or 'CS Performance HYROX Simulation' }}</h1>
+      <p class="subtitle">
+        Because TeamUp already knows who is booking, simply confirm your division (`Solo / Partner` → `Male / Female / Mixed` → `Open / Pro`), Age Category, and Expected Time / PB. Partner details only appear if you choose <strong>Partner</strong>.
+      </p>
+    </div>
+
+    <div id="feedback-toast" class="toast"></div>
+
+    <!-- STEP 1: WHO IS SIGNING UP (KNOWN FROM TEAMUP) -->
+    <div class="card">
+      <div class="section-title">
+        <span>1. Athlete Booking (From TeamUp)</span>
+        <button type="button" class="btn" style="padding:0.28rem 0.6rem;font-size:0.73rem;" onclick="toggleManualAthleteMode()" id="toggle-manual-btn">
+          Not in TeamUp list?
+        </button>
+      </div>
+
+      <div id="teamup-selector-wrap">
+        <label class="field-label" for="booking-select">Select Your TeamUp Booking</label>
+        <select id="booking-select" class="select" onchange="onSelectBooking()">
+          <option value="">— Select your name from TeamUp bookings —</option>
+          {% for e in entries %}
+          <option value="{{ e.id }}" {% if initial_entry and initial_entry.id == e.id %}selected{% endif %}>
+            {{ e.display_name }}{% if e.partner_name %} &amp; {{ e.partner_name }}{% endif %} ({{ e.division_short_label }} · {{ e.heat_start_time }})
+          </option>
+          {% endfor %}
+        </select>
+
+        <div id="known-athlete-card" class="known-athlete-banner" style="display:none;">
+          <div>
+            <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.06em;color:#69f0ae;font-weight:800;">
+              ✓ TeamUp Athlete Identified — Name Not Needed
+            </div>
+            <div style="font-size:1.05rem;font-weight:900;margin-top:0.15rem;" id="known-athlete-name">—</div>
+            <div style="font-size:0.78rem;color:var(--muted);margin-top:0.1rem;" id="known-athlete-meta"></div>
+          </div>
+          <span class="step-badge" style="margin:0;" id="known-booking-type-badge">Booked</span>
+        </div>
+      </div>
+
+      <!-- Manual Name Inputs (Only shown if not in TeamUp yet) -->
+      <div id="manual-athlete-fields" class="progressive-collapse" style="margin-top:0.75rem;">
+        <div class="grid-2">
+          <div>
+            <label class="field-label" for="ath-first-name">First Name *</label>
+            <input type="text" id="ath-first-name" class="input" placeholder="e.g. Callum" />
+          </div>
+          <div>
+            <label class="field-label" for="ath-last-name">Last Name *</label>
+            <input type="text" id="ath-last-name" class="input" placeholder="e.g. Boyd" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Email Field: Automatically shown if missing in TeamUp (or in manual mode) -->
+      <div id="missing-email-wrap" class="progressive-collapse" style="margin-top:0.75rem;">
+        <label class="field-label" for="ath-email">
+          Email Address * <span style="color:var(--amber);font-weight:600;text-transform:none;">(Required if not on your TeamUp profile)</span>
+        </label>
+        <input type="email" id="ath-email" class="input" placeholder="you@example.com" />
+      </div>
+    </div>
+
+    <!-- STEP 2: SOLO / PARTNER + MALE / FEMALE / MIXED + OPEN / PRO -->
+    <div class="card">
+      <div class="section-title">
+        <span>2. Format, Category &amp; Weight</span>
+        <span id="resolved-division-pill" class="step-badge" style="margin:0;">Men Open</span>
+      </div>
+
+      <label class="field-label">Solo or Partner</label>
+      <div class="pill-group cols-2">
+        <button type="button" class="pill-btn active" id="fmt-solo" onclick="setFormatType('solo')">
+          <span>🏃 Solo</span>
+          <small>Individual Racer</small>
+        </button>
+        <button type="button" class="pill-btn" id="fmt-partner" onclick="setFormatType('partner')">
+          <span>🤝 Partner</span>
+          <small>Doubles Pair (Share Stations)</small>
+        </button>
+      </div>
+
+      <label class="field-label" id="gender-field-label">Male / Female</label>
+      <div class="pill-group cols-2" id="gender-pill-group">
+        <button type="button" class="pill-btn active" id="gen-male" onclick="setGenderType('male')">
+          <span>♂ Male</span>
+          <small id="gen-male-sub">Men's Division</small>
+        </button>
+        <button type="button" class="pill-btn" id="gen-female" onclick="setGenderType('female')">
+          <span>♀ Female</span>
+          <small id="gen-female-sub">Women's Division</small>
+        </button>
+        <button type="button" class="pill-btn" id="gen-mixed" style="display:none;" onclick="setGenderType('mixed')">
+          <span>⚥ Mixed</span>
+          <small>1 Male + 1 Female</small>
+        </button>
+      </div>
+
+      <label class="field-label">Open or Pro Weights</label>
+      <div class="pill-group cols-2">
+        <button type="button" class="pill-btn active" id="wgt-open" onclick="setWeightTier('open')">
+          <span>🟢 Open</span>
+          <small>Standard HYROX Weights</small>
+        </button>
+        <button type="button" class="pill-btn" id="wgt-pro" onclick="setWeightTier('pro')">
+          <span>🔥 Pro</span>
+          <small id="wgt-pro-sub">Heavy Pro Weights</small>
+        </button>
+      </div>
+
+      <div class="prescription-banner" id="weights-preview-box">
+        Loading official HYROX station weights...
+      </div>
+    </div>
+
+    <!-- STEP 3: PARTNER DETAILS (PROGRESSIVE — ONLY SHOWN IF PARTNER IS SELECTED) -->
+    <div class="card progressive-collapse" id="partner-card">
+      <div class="section-title">
+        <span>3. Partner Details</span>
+        <span class="step-badge" style="margin:0;">🤝 Doubles Partner</span>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="partner-first-name">Partner First Name *</label>
+          <input type="text" id="partner-first-name" class="input" placeholder="Partner First Name" />
+        </div>
+        <div>
+          <label class="field-label" for="partner-last-name">Partner Last Name *</label>
+          <input type="text" id="partner-last-name" class="input" placeholder="Partner Last Name" />
+        </div>
+      </div>
+      <div class="grid-2" style="margin-top:0.75rem;">
+        <div>
+          <label class="field-label" for="partner-email">Partner Email *</label>
+          <input type="email" id="partner-email" class="input" placeholder="partner@example.com" />
+        </div>
+        <div>
+          <label class="field-label" for="partner-dob">Partner DOB (Optional)</label>
+          <input type="date" id="partner-dob" class="input" />
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 4: AGE CATEGORY & EXPECTED TIME / HYROX PB -->
+    <div class="card">
+      <div class="section-title">
+        <span>4. Age Category &amp; Expected Time / HYROX PB</span>
+      </div>
+
+      <label class="field-label">Age Category *</label>
+      <div class="age-grid" id="age-cat-grid">
+        {% for ac in age_categories %}
+        <button type="button" class="chip-btn {% if ac == '30-34' %}active{% endif %}" data-age="{{ ac }}" onclick="selectAgeCategory('{{ ac }}')">
+          {{ ac }}
+        </button>
+        {% endfor %}
+      </div>
+
+      <div style="margin-top:0.75rem;">
+        <label class="field-label" for="ath-dob">Date of Birth (Optional — Auto-Calculates Age Category &amp; Tracks Sim History)</label>
+        <input type="date" id="ath-dob" class="input" onchange="onDobChange()" />
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:1.1rem 0;" />
+
+      <label class="field-label">Seeding Time — Expected Finish Time or HYROX PB *</label>
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="expected-time">⏱ Expected Finish Time</label>
+          <input type="text" id="expected-time" class="input" placeholder="e.g. 1:15:00 or 1:10–1:20" />
+        </div>
+        <div>
+          <label class="field-label" for="hyrox-pb">🏆 HYROX PB / Most Recent Time (If Competed)</label>
+          <input type="text" id="hyrox-pb" class="input" placeholder="e.g. 1:12:45 (or First Timer)" />
+        </div>
+      </div>
+
+      <div style="margin-top:0.55rem;display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
+        <span style="font-size:0.72rem;color:var(--muted);font-weight:700;">Quick Expected Time:</span>
+        {% for preset in ['< 1:05', '1:05–1:15', '1:15–1:25', '1:25–1:35', '1:35+'] %}
+        <button type="button" class="btn" style="padding:0.25rem 0.55rem;font-size:0.74rem;" onclick="document.getElementById('expected-time').value='{{ preset }}'">
+          {{ preset }}
+        </button>
+        {% endfor %}
+      </div>
+
+      <div style="margin-top:0.9rem;">
+        <label class="field-label" for="volunteer-name">Bringing Your Own Judge / Helper? (Optional)</label>
+        <input type="text" id="volunteer-name" class="input" placeholder="Leave blank if you need a CS Fitness Judge, or enter Own Judge name" />
+      </div>
+    </div>
+
+    <button type="button" class="btn btn-neon" style="width:100%;padding:0.95rem;font-size:1rem;border-radius:12px;" onclick="submitProgressiveSignup()">
+      ✅ Save HYROX Sim Registration
+    </button>
+  </main>
+
+  <footer class="cs-app-footer" style="text-align:center;color:#94a3b8;font-size:0.75rem;padding:1rem 0.75rem;border-top:1px solid rgba(255,255,255,0.06);margin-top:auto">
+    Powered by <strong style="color:#f8fafc">Taylor Fitness</strong> · <a href="https://taylorfitness.co.uk" target="_blank" rel="noopener" style="color:#3DFF4F;text-decoration:none">taylorfitness.co.uk</a> · CS Fitness Gym TV &amp; HYROX Platform
+  </footer>
+
+  <script>
+    const ACTIVE_EVENT_ID = {{ active_event_id or 'null' }};
+    const DIVISIONS = {{ divisions | tojson }};
+    const ENTRIES = {{ entries | tojson }};
+    const INITIAL_ENTRY = {{ initial_entry | tojson }};
+
+    constENTRIES_BY_ID = {};
+    (ENTRIES || []).forEach(e => { constENTRIES_BY_ID[e.id] = e; });
+
+    let state = {
+      entryId: INITIAL_ENTRY ? INITIAL_ENTRY.id : null,
+      manualMode: false,
+      hasTeamUpEmail: false,
+      formatType: 'solo',     // 'solo' | 'partner'
+      genderType: 'male',     // 'male' | 'female' | 'mixed'
+      weightTier: 'open',     // 'open' | 'pro'
+      ageCategory: '30-34',
+    };
+
+    function resolveDivisionKey(fmt, gen, wgt) {
+      if (fmt === 'partner' || gen === 'mixed') {
+        if (gen === 'mixed') return 'mixed_doubles';
+        if (gen === 'female') return wgt === 'pro' ? 'women_pro_doubles' : 'women_doubles';
+        return wgt === 'pro' ? 'men_pro_doubles' : 'men_doubles';
+      } else {
+        if (gen === 'female') return wgt === 'pro' ? 'women_pro' : 'women_open';
+        return wgt === 'pro' ? 'men_pro' : 'men_open';
+      }
+    }
+
+    function setFormatType(fmt) {
+      state.formatType = fmt;
+      if (fmt === 'solo' && state.genderType === 'mixed') {
+        state.genderType = 'male';
+      }
+      renderProgressiveControls();
+    }
+
+    function setGenderType(gen) {
+      state.genderType = gen;
+      if (gen === 'mixed') {
+        state.formatType = 'partner';
+        state.weightTier = 'open';
+      }
+      renderProgressiveControls();
+    }
+
+    function setWeightTier(wgt) {
+      if (state.genderType === 'mixed' && wgt === 'pro') {
+        state.weightTier = 'open';
+      } else {
+        state.weightTier = wgt;
+      }
+      renderProgressiveControls();
+    }
+
+    function selectAgeCategory(ac) {
+      state.ageCategory = ac;
+      document.querySelectorAll('#age-cat-grid .chip-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-age') === ac);
+      });
+    }
+
+    function onDobChange() {
+      const dobVal = (document.getElementById('ath-dob')?.value || '').trim();
+      if (!dobVal) return;
+      const birth = new Date(dobVal);
+      if (isNaN(birth.getTime())) return;
+      const now = new Date();
+      let age = now.getFullYear() - birth.getFullYear();
+      const m = now.getMonth() - birth.getMonth();
+      if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age--;
+      let bracket = '30-34';
+      if (age < 25) bracket = 'U24';
+      else if (age < 30) bracket = '25-29';
+      else if (age < 35) bracket = '30-34';
+      else if (age < 40) bracket = '35-39';
+      else if (age < 45) bracket = '40-44';
+      else if (age < 50) bracket = '45-49';
+      else if (age < 55) bracket = '50-54';
+      else if (age < 60) bracket = '55-59';
+      else bracket = '60+';
+      selectAgeCategory(bracket);
+    }
+
+    function toggleManualAthleteMode(forceVal) {
+      state.manualMode = typeof forceVal === 'boolean' ? forceVal : !state.manualMode;
+      const btn = document.getElementById('toggle-manual-btn');
+      if (state.manualMode) {
+        state.entryId = null;
+        document.getElementById('booking-select').value = '';
+        btn.textContent = 'Select from TeamUp list';
+      } else {
+        btn.textContent = 'Not in TeamUp list?';
+      }
+      renderProgressiveControls();
+    }
+
+    function onSelectBooking() {
+      const selVal = document.getElementById('booking-select').value;
+      if (!selVal) {
+        state.entryId = null;
+        renderProgressiveControls();
+        return;
+      }
+      const entry = constENTRIES_BY_ID[Number(selVal)];
+      if (!entry) return;
+      applyEntryToForm(entry);
+    }
+
+    function applyEntryToForm(entry) {
+      state.entryId = entry.id;
+      state.manualMode = false;
+      state.hasTeamUpEmail = Boolean((entry.email || '').trim());
+      state.formatType = entry.format_type || (entry.is_doubles ? 'partner' : 'solo');
+      state.genderType = entry.gender_type || 'male';
+      state.weightTier = entry.weight_tier || 'open';
+      state.ageCategory = entry.age_category || '30-34';
+
+      document.getElementById('ath-first-name').value = entry.first_name || '';
+      document.getElementById('ath-last-name').value = entry.last_name || '';
+      document.getElementById('ath-email').value = entry.email || '';
+      document.getElementById('ath-dob').value = entry.dob || '';
+      document.getElementById('partner-first-name').value = entry.partner_first_name || '';
+      document.getElementById('partner-last-name').value = entry.partner_last_name || '';
+      document.getElementById('partner-email').value = entry.partner_email || '';
+      document.getElementById('partner-dob').value = entry.partner_dob || '';
+      document.getElementById('expected-time').value = entry.expected_time || '';
+      document.getElementById('hyrox-pb').value = entry.hyrox_pb || '';
+      document.getElementById('volunteer-name').value = entry.volunteer_name || '';
+      selectAgeCategory(state.ageCategory);
+      renderProgressiveControls(entry);
+    }
+
+    function renderProgressiveControls(currentEntry) {
+      const entry = currentEntry || (state.entryId ? constENTRIES_BY_ID[state.entryId] : null);
+
+      // Step 1: TeamUp Known Athlete vs Manual vs Missing Email
+      const knownCard = document.getElementById('known-athlete-card');
+      const manualFields = document.getElementById('manual-athlete-fields');
+      const emailWrap = document.getElementById('missing-email-wrap');
+
+      if (entry && !state.manualMode) {
+        knownCard.style.display = 'flex';
+        document.getElementById('known-athlete-name').textContent = entry.display_name;
+        const emailNote = (entry.email || '').trim()
+          ? `TeamUp email on file (${entry.email})`
+          : 'No email in TeamUp — please enter your email below';
+        document.getElementById('known-athlete-meta').textContent = `${emailNote} · Slot ${entry.heat_start_time || 'TBD'}`;
+        document.getElementById('known-booking-type-badge').textContent = entry.is_doubles ? 'TeamUp Doubles' : 'TeamUp Solo';
+        manualFields.classList.remove('open');
+        // Only ask for email if missing in TeamUp!
+        emailWrap.classList.toggle('open', !(entry.email || '').trim());
+      } else {
+        knownCard.style.display = 'none';
+        manualFields.classList.toggle('open', state.manualMode || (ENTRIES || []).length === 0);
+        emailWrap.classList.toggle('open', state.manualMode || (ENTRIES || []).length === 0);
+      }
+
+      // Step 2: Format / Gender / Weight buttons
+      document.getElementById('fmt-solo').classList.toggle('active', state.formatType === 'solo');
+      document.getElementById('fmt-partner').classList.toggle('active', state.formatType === 'partner');
+
+      document.getElementById('gen-male').classList.toggle('active', state.genderType === 'male');
+      document.getElementById('gen-female').classList.toggle('active', state.genderType === 'female');
+      const mixedBtn = document.getElementById('gen-mixed');
+      const genderGroup = document.getElementById('gender-pill-group');
+      const genderLabel = document.getElementById('gender-field-label');
+      mixedBtn.classList.toggle('active', state.genderType === 'mixed');
+      if (state.formatType === 'solo') {
+        mixedBtn.style.display = 'none';
+        mixedBtn.disabled = true;
+        if (genderGroup) { genderGroup.classList.remove('cols-3'); genderGroup.classList.add('cols-2'); }
+        if (genderLabel) genderLabel.textContent = 'Male / Female (Solo)';
+      } else {
+        mixedBtn.style.display = 'flex';
+        mixedBtn.disabled = false;
+        if (genderGroup) { genderGroup.classList.remove('cols-2'); genderGroup.classList.add('cols-3'); }
+        if (genderLabel) genderLabel.textContent = 'Male / Female / Mixed (Doubles)';
+      }
+
+      document.getElementById('wgt-open').classList.toggle('active', state.weightTier === 'open');
+      const proBtn = document.getElementById('wgt-pro');
+      proBtn.classList.toggle('active', state.weightTier === 'pro');
+      proBtn.disabled = (state.genderType === 'mixed');
+
+      const divKey = resolveDivisionKey(state.formatType, state.genderType, state.weightTier);
+      const divMeta = DIVISIONS[divKey] || DIVISIONS['men_open'];
+      document.getElementById('resolved-division-pill').textContent = divMeta.label;
+      document.getElementById('weights-preview-box').innerHTML =
+        `<strong>${divMeta.label} Official Weights:</strong> ${divMeta.weight_summary}`;
+
+      // Step 3: Progressive Partner Card (only open when Partner is selected)
+      const partnerCard = document.getElementById('partner-card');
+      partnerCard.classList.toggle('open', state.formatType === 'partner');
+    }
+
+    async function submitProgressiveSignup() {
+      const toast = document.getElementById('feedback-toast');
+      toast.className = 'toast';
+      toast.textContent = '';
+
+      const divKey = resolveDivisionKey(state.formatType, state.genderType, state.weightTier);
+      const expectedTime = (document.getElementById('expected-time').value || '').trim();
+      const hyroxPb = (document.getElementById('hyrox-pb').value || '').trim();
+
+      if (!expectedTime && !hyroxPb) {
+        toast.className = 'toast error';
+        toast.textContent = 'Please enter either your Expected Finish Time or your HYROX PB so we can seed your wave.';
+        return;
+      }
+
+      const payload = {
+        event_id: ACTIVE_EVENT_ID,
+        entry_id: state.entryId,
+        format_type: state.formatType,
+        gender_type: state.genderType,
+        weight_tier: state.weightTier,
+        division: divKey,
+        age_category: state.ageCategory,
+        dob: (document.getElementById('ath-dob').value || '').trim(),
+        expected_time: expectedTime,
+        hyrox_pb: hyroxPb,
+        volunteer_name: (document.getElementById('volunteer-name').value || '').trim(),
+      };
+
+      const emailVal = (document.getElementById('ath-email').value || '').trim();
+      if (emailVal) payload.email = emailVal;
+
+      if (!state.entryId) {
+        payload.first_name = (document.getElementById('ath-first-name').value || '').trim();
+        payload.last_name = (document.getElementById('ath-last-name').value || '').trim();
+        if (!payload.first_name && !payload.last_name) {
+          toast.className = 'toast error';
+          toast.textContent = 'Please select your TeamUp booking above or enter your First & Last Name.';
+          return;
+        }
+      }
+
+      if (state.formatType === 'partner') {
+        payload.partner_first_name = (document.getElementById('partner-first-name').value || '').trim();
+        payload.partner_last_name = (document.getElementById('partner-last-name').value || '').trim();
+        payload.partner_email = (document.getElementById('partner-email').value || '').trim();
+        payload.partner_dob = (document.getElementById('partner-dob').value || '').trim();
+        if (!payload.partner_first_name && !payload.partner_last_name) {
+          toast.className = 'toast error';
+          toast.textContent = 'Please enter your Partner’s First & Last Name for Doubles.';
+          return;
+        }
+        if (!payload.partner_email) {
+          toast.className = 'toast error';
+          toast.textContent = 'Please enter your Partner’s Email Address for Doubles.';
+          return;
+        }
+      }
+
+      try {
+        const res = await fetch('/api/hyrox/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          toast.className = 'toast error';
+          toast.textContent = data.error || 'Could not save registration.';
+          return;
+        }
+        const saved = data.entry;
+        constENTRIES_BY_ID[saved.id] = saved;
+        toast.className = 'toast success';
+        toast.innerHTML = `✅ Registration saved for <strong>${saved.full_display_name}</strong> · <strong>${saved.division_label}</strong> (${saved.age_category}) · Wave Slot: <strong>${saved.heat_start_time}</strong>!`;
+        applyEntryToForm(saved);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        toast.className = 'toast error';
+        toast.textContent = 'Network error saving registration.';
+      }
+    }
+
+    if (INITIAL_ENTRY) {
+      applyEntryToForm(INITIAL_ENTRY);
+    } else {
+      renderProgressiveControls();
+    }
+  </script>
+</body>
+</html>

@@ -545,8 +545,8 @@
       <button type="button" class="tv-btn btn-green" onclick="togglePhotoCleanMode()" title="Hide top controls for a clean photo shot (or press F)">
         📸 Clean Photo Mode
       </button>
-      <a href="/hyrox/tv" class="tv-btn" title="Open TV 1: Live Timings">📺 TV 1: Live Timings</a>
-      <a href="/hyrox/admin" class="tv-btn" title="Back to Race Director Console">⚙️ Console</a>
+      <a href="/hyrox/tv{% if active_event_id %}?event_id={{ active_event_id }}{% endif %}" class="tv-btn" title="Open Live Timings">📺 Live Timings</a>
+      <a href="/hyrox/admin{% if active_event_id %}?event_id={{ active_event_id }}{% endif %}" class="tv-btn" title="Back to Race Director Console">⚙️ Console</a>
       <a href="/" class="tv-btn" style="text-decoration:none" title="Back to CS Hub">🏠 CS Hub</a>
     </div>
     <div class="cycle-progress-track">
@@ -561,8 +561,8 @@
     <div class="results-toolbar">
       <div class="results-filter-group">
         <button type="button" id="tv2-day-all" class="filter-pill-btn active" onclick="setTv2DayFilter('all')">All Days</button>
-        <button type="button" id="tv2-day-1" class="filter-pill-btn" onclick="setTv2DayFilter('1')">Sat (Day 1)</button>
-        <button type="button" id="tv2-day-2" class="filter-pill-btn" onclick="setTv2DayFilter('2')">Sun (Day 2)</button>
+        <button type="button" id="tv2-day-1" class="filter-pill-btn" onclick="setTv2DayFilter('1')">Day 1</button>
+        <button type="button" id="tv2-day-2" class="filter-pill-btn" onclick="setTv2DayFilter('2')">Day 2</button>
         <button type="button" id="tv2-status-finished" class="filter-pill-btn" onclick="toggleTv2FinishedOnly()">🏁 Finished Only</button>
       </div>
       <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap">
@@ -819,7 +819,7 @@
         `);
 
         grpEntries.forEach(e => {
-          const dayShort = Number(e.heat_day_number || 1) === 2 ? 'Sun' : 'Sat';
+          const dayShort = Number(e.heat_day_number || 1) === 2 ? 'Day 2' : 'Day 1';
           const slotLabel = e.heat_start_time ? `${dayShort} ${e.heat_start_time}` : 'Unassigned';
           const hasTime = (e.completed_splits || 0) > 0 || e.status === 'finished' || e.status === 'racing';
           const statusLabel = e.status === 'finished'

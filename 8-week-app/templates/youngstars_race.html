@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CS HYROX Youngstars · {{ page|capitalize }}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;1,800&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/youngstars_race.css">
+  <script defer src="/static/youngstars_race.js"></script>
+</head>
+<body data-page="{{ page }}">
+  <header class="topbar">
+    <div class="brand">
+      <img src="/static/logo.jpg" alt="CS Fitness">
+      <div><div class="brand-name">CS <span>HYROX</span> {{ 'TIMER' if page == 'timing' else 'YOUNGSTARS' }}</div>
+        <div class="brand-caption">{{ 'JUDGE TIMING' if page == 'timing' else ('LIVE TIMINGS' if page == 'live' else 'FINISHERS') }}</div></div>
+    </div>
+    <nav aria-label="Youngstars navigation">
+      <a data-screen="setup" href="/hyrox/youngstars/setup">⚙ Console</a>
+      <a data-screen="timing" href="/hyrox/youngstars/timing"{% if page == 'timing' %} aria-current="page"{% endif %}>⏱ Timer</a>
+      <a data-screen="live" href="/hyrox/youngstars/live"{% if page == 'live' %} aria-current="page"{% endif %}>📺 Live</a>
+      <a data-screen="finishers" href="/hyrox/youngstars/finishers"{% if page == 'finishers' %} aria-current="page"{% endif %}>🏅 Results</a>
+      <a href="/">🏠 Hub</a>
+    </nav>
+  </header>
+  <main class="{{ 'timer-main' if page == 'timing' else 'tv-main' }}">
+    <div class="toolbar">
+      <div><span class="eyebrow">CS PERFORMANCE · YOUNGSTARS</span>
+        <h1>{% if page == 'timing' %}Judge timing{% elif page == 'live' %}Live timings{% else %}Results &amp; certificates{% endif %}</h1></div>
+      <div class="event-control"><label for="event">Youngstars event</label><select id="event"></select></div>
+    </div>
+    <p class="privacy">Staff only · Youngstars events and results are separate from adult races.</p>
+    <p id="error" class="error" role="alert"></p>
+
+    {% if page == 'timing' %}
+    <section id="selector-view" class="panel">
+      <div class="panel-heading"><h2>🏃 Select athlete</h2><span class="pill">YOUNGSTARS</span></div>
+      <p class="muted">Select your athlete to open their timing screen.</p>
+      <label for="athlete-search">Search athletes</label>
+      <input id="athlete-search" type="search" placeholder="Search athlete name">
+      <div id="roster"></div>
+    </section>
+    <section id="timer-view" hidden>
+      <div class="athlete-header">
+        <div><span class="eyebrow" id="timer-category"></span><h2 id="timer-name"></h2></div>
+        <button id="switch-athlete" type="button" class="small-btn">↻ Athlete</button>
+      </div>
+      <div class="clocks-grid">
+        <div class="clock-box"><span>TOTAL RACE ELAPSED</span><strong id="clock-total">00:00</strong></div>
+        <div class="clock-box active"><span>CURRENT STAGE</span><strong id="clock-stage">00:00</strong></div>
+      </div>
+      <button id="timer-action" type="button" class="giant-btn"></button>
+      <div class="prescription"><span class="eyebrow" id="timer-progress"></span><h2 id="timer-current"></h2><p id="timer-next" class="muted"></p></div>
+      <button id="timer-undo" type="button" class="undo-btn">↩ Undo last stage</button>
+      <section class="panel"><div class="panel-heading"><h2>Race stages</h2><span class="pill" id="timer-status"></span></div><div id="timer-stages"></div></section>
+    </section>
+    {% elif page == 'live' %}
+    <section class="panel live-panel">
+      <div class="panel-heading"><div class="panel-title"><img src="/static/logo.jpg" alt=""><h2>LIVE TIMINGS</h2></div><span class="pill" id="live-count">0 LIVE</span></div>
+      <div id="live-racers" class="live-grid"></div>
+    </section>
+    <section class="panel"><div class="panel-heading"><h2>START LIST</h2></div><div id="start-list"></div></section>
+    {% else %}
+    <section id="finisher-results" class="panel">
+      <div class="panel-heading"><div class="panel-title"><img src="/static/logo.jpg" alt=""><h2>RESULTS &amp; CERTIFICATES</h2></div><span class="pill">YOUNGSTARS</span></div>
+      <p class="muted">Select a finished athlete to display their certificate.</p>
+      <div id="result-list"></div>
+    </section>
+    <section id="finisher-certificate" class="certificate" hidden>
+      <button id="back-results" type="button" class="small-btn">← All results</button>
+      <button type="button" class="small-btn" onclick="window.print()">Print certificate</button>
+      <div class="certificate-frame">
+        <div class="certificate-brand"><img src="/static/logo.jpg" alt="CS Fitness"><div><div>CS <span>FITNESS</span> · FINISHERS</div><small>TRAIN HARD &amp; BE SOUND</small></div></div>
+        <div class="certificate-banner">🏁 HYROX YOUNGSTARS · <span id="certificate-category"></span></div>
+        <h2 id="certificate-name"></h2>
+        <div class="certificate-time"><span>FINISHER TIME</span><strong id="certificate-time"></strong></div>
+        <div class="certificate-totals" id="certificate-totals"></div>
+      </div>
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>
