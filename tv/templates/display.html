@@ -79,9 +79,22 @@
     .conn-dot { width: 0.5vw; height: 0.5vw; border-radius: 50%; background: #3DFF4F; }
     .conn-badge.offline { color: #ffb347; border-color: #664400; }
     .conn-badge.offline .conn-dot { background: #ffb347; }
+    .festive-snow { display: none; position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; }
+    .christmas-theme .festive-snow { display: block; }
+    .christmas-theme .header { border-bottom: 3px solid #d84444; }
+    .christmas-theme .header-logo { position: relative; box-shadow: inset 0 3px #d84444; }
+    .christmas-theme .header-logo::after { content: ""; position: absolute; pointer-events: none;
+      left: 50%; top: calc(50% - 3.25vw); width: 6.6vw; height: 0.45vw;
+      background: #f5fbff; border-radius: 45% 55% 35% 45% / 65% 80% 35% 50%;
+      transform: translate(-50%, -30%) rotate(-4deg); box-shadow: 0 0.08vw 0.2vw #dcefff66; }
+    .snowflake { position: absolute; top: -12px; width: 5px; height: 5px; border-radius: 50%; background: #fff; opacity: 0.45;
+                 animation: snowfall var(--fall-time) linear infinite; animation-delay: var(--fall-delay); }
+    @keyframes snowfall { to { transform: translateY(105vh); } }
+    @media (prefers-reduced-motion: reduce) { .snowflake { animation: none; top: var(--rest-top); } }
   </style>
 </head>
 <body>
+  <div class="festive-snow" id="festive-snow" aria-hidden="true"></div>
   <div id="root"></div>
   <div class="conn-badge" id="conn-badge" style="opacity:0.45">
     <span class="conn-dot"></span>
@@ -138,7 +151,9 @@
           <div class="idle">
             <img src="/static/logo.jpg" alt="CS Fitness" />
             <div class="idle-title">${esc(data.coach_notes || "Active Rest & Recovery Day")}</div>
-            <div class="idle-sub">Hit your daily steps target, stay hydrated (3.5L+ water &amp; electrolytes), prioritise protein, and get 8 hours of sleep.</div>
+            <div class="idle-sub">${data.name.endsWith("| Christmas Day") ?
+              "No workout today. Enjoy the celebrations — from everyone at CS Fitness." :
+              "Hit your daily steps target, stay hydrated (3.5L+ water &amp; electrolytes), prioritise protein, and get 8 hours of sleep."}</div>
           </div>`;
         return;
       }
@@ -267,6 +282,33 @@
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw-display.js").catch(() => {});
     }
+  </script>
+  <script id="christmas-theme">
+    (function () {
+      function updateChristmasTheme() {
+        const parts = new Date().toLocaleDateString("en-GB", {
+          timeZone: "Europe/London", day: "2-digit", month: "2-digit", year: "numeric"
+        }).split("/");
+        const date = parts[2] + "-" + parts[1] + "-" + parts[0];
+        const active = date >= "2026-12-18" && date <= "2026-12-27";
+        document.body.classList.toggle("christmas-theme", active);
+        const snow = document.getElementById("festive-snow");
+        if (active && !snow.children.length) {
+          for (let i = 0; i < 20; i++) {
+            const flake = document.createElement("span");
+            flake.className = "snowflake";
+            // Keep the snowfall at the edges, clear of workout text.
+            flake.style.left = (i % 2 ? 98 + (i % 5) * 0.3 : 0.3 + (i % 5) * 0.3) + "%";
+            flake.style.setProperty("--fall-time", (14 + i % 7) + "s");
+            flake.style.setProperty("--fall-delay", (-i * 1.7) + "s");
+            flake.style.setProperty("--rest-top", ((i * 17) % 95) + "vh");
+            snow.appendChild(flake);
+          }
+        }
+      }
+      updateChristmasTheme();
+      setInterval(updateChristmasTheme, 60000);
+    }());
   </script>
   <footer class="cs-app-footer" style="text-align:center;color:#64748b;font-size:0.62rem;padding:0.2rem 0.5rem">
     Powered by <strong style="color:#cbd5e1">Taylor Fitness</strong> · <a href="https://taylorfitness.co.uk" target="_blank" rel="noopener" style="color:#3DFF4F;text-decoration:none">taylorfitness.co.uk</a> · CS Fitness Gym TV &amp; HYROX Platform

@@ -58,6 +58,22 @@ If the PC restarts overnight, the app starts itself automatically (Windows Servi
 
 ## Managing Sessions
 
+### Christmas week 2026
+
+The main gym TV has subtle edge snowfall, a light snow cap on the header logo
+and red accents from 18–27 December
+(Europe/London), then automatically returns to normal. Reduced-motion settings
+use still snow dots. Refresh an already-open TV browser once after deployment.
+
+The 21–25 December programme keeps Monday/Wednesday strength volume steady.
+Only increase load by the smallest available increment after completing the
+previous prescription cleanly, keeping 2–3 reps in reserve; otherwise repeat
+the previous load. Tuesday keeps the established run intervals. Thursday is a
+reduced-volume, lighter deadlift/bench session moved from Friday, with no load
+progression and at least 3–4 reps in reserve after Wednesday. Friday is Christmas
+Day rest. This is a suggested continuation, not a new programme supplied by Chris;
+coaches should adjust for attendance, fatigue and individual ability.
+
 ### Class studio TV (separate from the main gym)
 
 Open **`/classes`** on the same hosted site and sign in with the existing TV

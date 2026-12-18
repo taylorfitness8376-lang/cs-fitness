@@ -2703,5 +2703,287 @@
         ]
       }
     ]
+  },
+  {
+    "name": "CS Performance - Mon 21 Dec | Full Body",
+    "calendar_date": "2026-12-21",
+    "coach_notes": "Back squat focus. Suggested progression: smallest load increase only after all last week's reps were clean; otherwise repeat. Keep 2-3 reps in reserve. Same sets/reps; no extra sets.",
+    "session_type": "strength",
+    "blocks": [
+      {
+        "label": "A",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "A",
+            "name": "Back Squat",
+            "sets_reps": "5×5"
+          }
+        ]
+      },
+      {
+        "label": "B",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "B1",
+            "name": "Pull-Up",
+            "sets_reps": "4×8"
+          },
+          {
+            "code": "B2",
+            "name": "Chest Press",
+            "sets_reps": "4×12"
+          }
+        ]
+      },
+      {
+        "label": "C",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "C",
+            "name": "Barbell Hip Thrust",
+            "sets_reps": "4×15"
+          }
+        ]
+      },
+      {
+        "label": "D",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "D",
+            "name": "Split Squat",
+            "sets_reps": "4×12"
+          }
+        ]
+      },
+      {
+        "label": "E",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "E1",
+            "name": "EZ Bar Curl",
+            "sets_reps": "4 Sets"
+          },
+          {
+            "code": "E2",
+            "name": "Tricep Rope Pulldowns",
+            "sets_reps": "4 Sets"
+          },
+          {
+            "code": "E3",
+            "name": "Cable Crunch",
+            "sets_reps": "4 Sets"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "CS Performance - Tue 22 Dec | Cardio + Conditioning",
+    "calendar_date": "2026-12-22",
+    "coach_notes": "Keep last week's run intervals. Comfortable warm-up/cool-down; controlled repeatable effort for the intervals. No extra interval or forced pace increase. Coach to set recovery as appropriate.",
+    "session_type": "cardio",
+    "blocks": [
+      {
+        "label": "A",
+        "focus": "Warm-up",
+        "exercises": [
+          {
+            "code": "A",
+            "name": "Run",
+            "sets_reps": "1×10:00"
+          }
+        ]
+      },
+      {
+        "label": "B",
+        "focus": "Conditioning",
+        "exercises": [
+          {
+            "code": "B",
+            "name": "Run",
+            "sets_reps": "5×8:00"
+          }
+        ]
+      },
+      {
+        "label": "C",
+        "focus": "Cool-down",
+        "exercises": [
+          {
+            "code": "C",
+            "name": "Run",
+            "sets_reps": "1×5:00"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "CS Performance - Wed 23 Dec | Full Body",
+    "calendar_date": "2026-12-23",
+    "coach_notes": "Shoulder press focus. Smallest load increase only if last week's reps were clean; otherwise repeat. Keep 2-3 reps in reserve. No extra sets; scale for Thursday's lighter session.",
+    "session_type": "strength",
+    "blocks": [
+      {
+        "label": "A",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "A",
+            "name": "Shoulder Press",
+            "sets_reps": "5×8"
+          }
+        ]
+      },
+      {
+        "label": "B",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "B",
+            "name": "Deficit Rev Lunge",
+            "sets_reps": "4×12"
+          }
+        ]
+      },
+      {
+        "label": "C",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "C1",
+            "name": "Chin-Up",
+            "sets_reps": "4×12"
+          },
+          {
+            "code": "C2",
+            "name": "Dips",
+            "sets_reps": "4×12"
+          }
+        ]
+      },
+      {
+        "label": "D",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "D1",
+            "name": "Reverse Flys",
+            "sets_reps": "4×15"
+          },
+          {
+            "code": "D2",
+            "name": "Lying Leg Curl",
+            "sets_reps": "4×15"
+          }
+        ]
+      },
+      {
+        "label": "E",
+        "focus": "Strength / Power",
+        "exercises": [
+          {
+            "code": "E1",
+            "name": "DB Bicep Curls",
+            "sets_reps": "4×15"
+          },
+          {
+            "code": "E2",
+            "name": "Tricep Pushdown",
+            "sets_reps": "4×15"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "CS Performance - Thu 24 Dec | Christmas Eve Full Body",
+    "calendar_date": "2026-12-24",
+    "coach_notes": "Friday's session, lighter for Christmas Eve after Wednesday. Reduce load; keep 3-4 reps in reserve. No load increases or sets to failure. Skip accessories if fatigued; coach to scale.",
+    "session_type": "strength",
+    "blocks": [
+      {
+        "label": "A",
+        "focus": "Light technique",
+        "exercises": [
+          {
+            "code": "A",
+            "name": "Deadlift",
+            "sets_reps": "3×5"
+          }
+        ]
+      },
+      {
+        "label": "B",
+        "focus": "Light technique",
+        "exercises": [
+          {
+            "code": "B",
+            "name": "Bench Press",
+            "sets_reps": "3×8"
+          }
+        ]
+      },
+      {
+        "label": "C",
+        "focus": "Controlled / light",
+        "exercises": [
+          {
+            "code": "C",
+            "name": "Leg Press",
+            "sets_reps": "3×12"
+          }
+        ]
+      },
+      {
+        "label": "D",
+        "focus": "Optional / light",
+        "exercises": [
+          {
+            "code": "D1",
+            "name": "Chest-Supported DB Row",
+            "sets_reps": "2×12"
+          },
+          {
+            "code": "D2",
+            "name": "DB Lateral Raise",
+            "sets_reps": "2×15"
+          }
+        ]
+      },
+      {
+        "label": "E",
+        "focus": "Optional / light",
+        "exercises": [
+          {
+            "code": "E1",
+            "name": "Skull Crushers",
+            "sets_reps": "2 Sets"
+          },
+          {
+            "code": "E2",
+            "name": "Seated Incline DB Curls",
+            "sets_reps": "2 Sets"
+          },
+          {
+            "code": "E3",
+            "name": "Barbell Roll Outs",
+            "sets_reps": "2 Sets"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "CS Performance - Fri 25 Dec | Christmas Day",
+    "calendar_date": "2026-12-25",
+    "coach_notes": "Merry Christmas ya filthy animals",
+    "session_type": "strength",
+    "blocks": []
   }
 ]
