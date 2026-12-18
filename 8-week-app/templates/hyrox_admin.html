@@ -319,10 +319,11 @@
       </div>
     </div>
     <div class="nav-actions">
+      <a href="/hyrox/signup" class="btn" style="height:40px;border-color:rgba(61,255,79,0.5);color:var(--green)">📝 Progressive Sign-Up</a>
       <a href="/hyrox/sim-test" class="btn" style="height:40px;border-color:rgba(56,189,248,0.5);color:var(--blue)">🧪 Sim Test (4-Up)</a>
-      <a href="/hyrox/judge" class="btn" style="height:40px">⏱️ Judge</a>
-      <a href="/hyrox/tv" target="_blank" class="btn" style="height:40px">📺 TV 1: Live Timings</a>
-      <a href="/hyrox/tv/finisher" target="_blank" class="btn" style="height:40px">🏅 TV 2: Results &amp; Certificates</a>
+      <a href="/hyrox/judge" data-event-link="/hyrox/judge" class="btn" style="height:40px">⏱️ Judge</a>
+      <a href="/hyrox/tv" data-event-link="/hyrox/tv" target="_blank" class="btn" style="height:40px">📺 Live Timings</a>
+      <a href="/hyrox/tv/finisher" data-event-link="/hyrox/tv/finisher" target="_blank" class="btn" style="height:40px">🏅 Results &amp; Certificates</a>
       <a href="/" class="btn" style="height:40px;border-color:rgba(61,255,79,0.45);color:var(--green)">🏠 CS Hub</a>
     </div>
   </header>
@@ -333,21 +334,37 @@
     <!-- ================================================================= -->
     <details class="card" style="padding:0.7rem 1rem">
       <summary style="cursor:pointer;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.05rem;color:var(--green);letter-spacing:0.04em;text-transform:uppercase">
-        1. Event Setup
+        1. Event Setup &amp; Slot Windows
       </summary>
       <div style="margin-top:0.75rem">
-        <div class="form-row" style="margin-bottom:0.55rem">
-          <div>
+        <div class="form-row" style="margin-bottom:0.55rem;grid-template-columns:repeat(auto-fit,minmax(135px,1fr))">
+          <div style="grid-column:span 2">
             <label>Event Name</label>
             <input type="text" id="wk-ev-name" placeholder="CS Fitness HYROX Sim" />
           </div>
           <div>
-            <label>Saturday (14:00–17:00)</label>
+            <label>Day 1 Date</label>
             <input type="date" id="wk-sat-date" value="2026-11-28" />
           </div>
           <div>
-            <label>Sunday (10:00–14:00)</label>
+            <label>Day 1 Start</label>
+            <input type="time" id="wk-day1-start" value="08:00" />
+          </div>
+          <div>
+            <label>Day 1 End</label>
+            <input type="time" id="wk-day1-end" value="16:00" />
+          </div>
+          <div>
+            <label>Day 2 Date (Optional)</label>
             <input type="date" id="wk-sun-date" value="2026-11-29" />
+          </div>
+          <div>
+            <label>Day 2 Start</label>
+            <input type="time" id="wk-day2-start" value="08:00" />
+          </div>
+          <div>
+            <label>Day 2 End</label>
+            <input type="time" id="wk-day2-end" value="16:00" />
           </div>
           <div>
             <label>Slot Interval (mins)</label>
@@ -355,14 +372,54 @@
           </div>
         </div>
         <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;margin-bottom:0.75rem">
+          <button type="button" class="btn btn-green" onclick="setupWeekendEvent(false, false, true)">+ Create Event (No TeamUp)</button>
           <button type="button" class="btn btn-green" onclick="setupWeekendEvent(false)">⚡ Setup Event &amp; Sync TeamUp</button>
-          <button type="button" class="btn" onclick="setupWeekendEvent(true)">🧱 Apply Slots</button>
+          <button type="button" class="btn" onclick="setupWeekendEvent(true)">🧱 Apply Slot Window</button>
+          <button type="button" class="btn" onclick="addOpenSlots()">+ Add 08:00–16:00 Slots to Selected Event</button>
           <button type="button" class="btn btn-yellow" onclick="checkLiveTeamUpSignups()">📡 Check TeamUp</button>
-          <button type="button" class="btn" onclick="setWeekendDatePreset('2026-11-28','2026-11-29')">Nov 2026</button>
-          <button type="button" class="btn" onclick="setWeekendDatePreset('2027-02-20','2027-02-21')">Feb 2027</button>
+          <button type="button" class="btn" onclick="setEventWindowPreset('08:00','16:00','08:00','16:00',5)" title="Open slots 08:00–16:00 each day">🕒 08:00–16:00 Each Day</button>
+          <button type="button" class="btn" onclick="setEventWindowPreset('14:00','17:00','10:00','14:00',5)" title="Half-Day Sim Window">🕒 Sat 14–17 / Sun 10–14</button>
+          <button type="button" class="btn" style="border-color:rgba(56,189,248,0.45);color:var(--blue)" onclick="loadFeb2026SimPreset()" title="Load CS Fitness HYROX SIM 2026 (Sat 7th &amp; Sun 8th Feb — 62 Entries)">📋 Load Feb 7–8 2026 Sim</button>
           <button type="button" class="btn" onclick="setUpcomingWeekendPreset()">Next Weekend</button>
           <button type="button" class="btn btn-red" style="margin-left:auto" onclick="clearAllEntries()">🗑️ Clear Entries</button>
         </div>
+
+        <details style="background:var(--surface-2);border:1px solid rgba(61,255,79,0.25);border-radius:9px;padding:0.55rem 0.8rem;margin-bottom:0.55rem">
+          <summary style="cursor:pointer;font-size:0.75rem;font-weight:800;color:var(--green);text-transform:uppercase;display:flex;justify-content:space-between;align-items:center">
+            <span>📋 Judging &amp; Athlete Briefing — Iron Works (WhatsApp &amp; Judge App)</span>
+          </summary>
+          <div style="margin-top:0.55rem">
+            <textarea id="event-briefing-textarea" rows="8" style="font-size:0.76rem;line-height:1.4;font-family:inherit;margin-bottom:0.45rem">Judging &amp; Athlete Info
+• Athletes arrive 30 minutes before their start time
+• Register and pay at the warm-up area through the double doors on the left at Iron Works (Aesthetics room)
+• Leave bags in cars where possible
+• Bring water/gels and leave them with judge who will put aside for you
+
+Important:
+• Keep gym entrances and doors clear at all times
+• Be aware this area will be busy
+• This area is also an emergency exit
+
+Judges:
+• Collect your athlete from warm-up
+• Start them on time
+• Be familiar with setup, distances and movements
+• Phones required for stopwatch, lap and time counting
+If you’re new to judging, experienced judges will be around to help please ask if unsure.
+Help available over the weekend:
+@~Kennedie Campbell @~SherylF @~Jamie Stewart @Kris Anderson @Allen Gibson @~Scotty @~Natalia Beattie and Ewan
+
+Weather note:
+• If conditions are poor, spectators will need to support outdoors
+• All stations will be indoors except farmers carry however
+• Final decision will be made on the morning
+A video will be shared later showing parking and warm-up areas.</textarea>
+            <div style="display:flex;gap:0.45rem;align-items:center">
+              <button type="button" class="btn btn-green" id="btn-copy-briefing" onclick="copyBriefingWhatsApp()">📋 Copy Briefing for WhatsApp</button>
+              <span style="font-size:0.72rem;color:var(--muted)">Also displayed on the Volunteer Judge App (`/hyrox/judge`) &amp; Printable Start List.</span>
+            </div>
+          </div>
+        </details>
 
         <details style="background:var(--surface-2);border:1px solid rgba(255,255,255,0.08);border-radius:9px;padding:0.55rem 0.8rem">
           <summary style="cursor:pointer;font-size:0.75rem;font-weight:800;color:var(--muted);text-transform:uppercase">
@@ -470,6 +527,7 @@
               <div style="display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;margin-bottom:0.5rem">
                 <button type="button" class="btn" onclick="saveAndTestTeamUpApi()">Save Token</button>
                 <button type="button" class="btn btn-green" onclick="syncFromTeamUpApi()">Sync TeamUp</button>
+                <button type="button" class="btn" style="border-color:rgba(61,255,79,0.45);color:var(--green)" onclick="setupTeamUpSoloDoublesForms()">📋 Setup / Update Solo &amp; Doubles Forms</button>
                 <span id="tu-status-msg" style="font-size:0.7rem;color:var(--muted)"></span>
               </div>
               <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:0.45rem">
@@ -536,14 +594,60 @@
           <select id="qa-heat"></select>
         </div>
         <div>
-          <label>Volunteer</label>
-          <input type="text" id="qa-volunteer" placeholder="Judge" onkeydown="if(event.key==='Enter'){event.preventDefault();quickAddEntry();}" />
+          <label>Volunteer / Helper</label>
+          <input type="text" id="qa-volunteer" list="volunteer-judges-datalist" placeholder="Judge or Own Judge" onkeydown="if(event.key==='Enter'){event.preventDefault();quickAddEntry();}" />
+        </div>
+        <div>
+          <label>Expected / PB</label>
+          <input type="text" id="qa-expected-time" placeholder="e.g. 1:15:00" onkeydown="if(event.key==='Enter'){event.preventDefault();quickAddEntry();}" />
         </div>
         <div>
           <input type="hidden" id="qa-name" value="" />
           <button type="button" class="btn btn-green" style="height:36px;width:100%;padding:0 1rem;justify-content:center" onclick="quickAddEntry()">+ Add</button>
         </div>
       </div>
+      <datalist id="volunteer-judges-datalist">
+        <option value="Own Judge"></option>
+        <option value="Sheryl"></option>
+        <option value="Kennedie Campbell"></option>
+        <option value="Jamie Stewart"></option>
+        <option value="Kris Anderson"></option>
+        <option value="Allen Gibson"></option>
+        <option value="Scotty"></option>
+        <option value="Natalia Beattie"></option>
+        <option value="Ewan"></option>
+        <option value="Ewan F"></option>
+        <option value="Gayle"></option>
+        <option value="Abi"></option>
+        <option value="Colin"></option>
+        <option value="Megan"></option>
+        <option value="Jem"></option>
+        <option value="Eilidh Mc"></option>
+        <option value="Eilidh T"></option>
+        <option value="Laura B"></option>
+        <option value="Laura S"></option>
+        <option value="Laura Mc"></option>
+        <option value="Emma"></option>
+        <option value="Sara Jane"></option>
+        <option value="Jasmine"></option>
+        <option value="Rachel"></option>
+        <option value="Connie"></option>
+        <option value="David B"></option>
+        <option value="Debbie"></option>
+        <option value="Stuart"></option>
+        <option value="Stu B"></option>
+        <option value="Steven"></option>
+        <option value="Allen"></option>
+        <option value="Robert"></option>
+        <option value="Danielle A"></option>
+        <option value="Melissa"></option>
+        <option value="Abbie Y"></option>
+        <option value="Nicole"></option>
+        <option value="Declan"></option>
+        <option value="Darren L"></option>
+        <option value="Lauren"></option>
+        <option value="Jax"></option>
+      </datalist>
     </details>
 
     <!-- ================================================================= -->
@@ -564,8 +668,8 @@
         <div class="card-title">ATHLETES &amp; RESULTS</div>
         <div style="display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap">
           <button type="button" class="day-tab-btn active" data-day="all" onclick="setAdminDayFilter('all')">All</button>
-          <button type="button" class="day-tab-btn" data-day="1" onclick="setAdminDayFilter('1')">Sat</button>
-          <button type="button" class="day-tab-btn" data-day="2" onclick="setAdminDayFilter('2')">Sun</button>
+          <button type="button" class="day-tab-btn" data-day="1" onclick="setAdminDayFilter('1')">Day 1</button>
+          <button type="button" class="day-tab-btn" data-day="2" onclick="setAdminDayFilter('2')">Day 2</button>
           <select id="group-by-mode" onchange="renderEntriesTable()" title="Group spreadsheet rows" style="width:auto;height:34px;font-size:0.76rem;font-weight:800;border-color:rgba(56,189,248,0.45);color:var(--blue)">
             <option value="day_time" selected>📅 Group: Day &amp; Time (Sessions)</option>
             <option value="weight_rig">🏋️ Group: Weight Rig (Equipment)</option>
@@ -599,26 +703,28 @@
             <option value="active">Racing / Finished</option>
           </select>
           <button type="button" class="btn btn-green" id="btn-save-all-inline" style="height:34px;padding:0 0.75rem" onclick="saveAllInlineRows()">💾 Save Changes</button>
+          <button type="button" class="btn" style="height:34px;padding:0 0.7rem" title="Re-number Bib # 1..N inside each category block" onclick="autoNumberBibsPerBlock()">🔢 Auto-Bib</button>
           <button type="button" class="btn" style="height:34px;padding:0 0.75rem;border-color:rgba(61,255,79,0.45);color:var(--green)" onclick="openStartListModal()">📋 Start List</button>
           <button type="button" class="btn" style="height:34px;padding:0 0.7rem" onclick="refreshEventState()">🔄 Refresh</button>
         </div>
       </div>
       <div id="wk-setup-status" style="font-size:0.75rem;color:var(--muted);margin-bottom:0.55rem;display:none"></div>
       <div style="overflow-x:auto">
-        <table class="spreadsheet-table" style="table-layout:fixed;width:100%;min-width:1160px;border-collapse:collapse">
+        <table class="spreadsheet-table" style="table-layout:fixed;width:100%;min-width:1210px;border-collapse:collapse">
           <thead>
             <tr>
-              <th style="width:108px">Slot</th>
-              <th style="width:110px">First Name</th>
-              <th style="width:115px">Last Name</th>
-              <th style="width:112px">DOB</th>
-              <th style="width:108px">Partner First</th>
-              <th style="width:112px">Partner Last</th>
-              <th style="width:112px">Partner DOB</th>
-              <th style="width:168px">Category / Rig</th>
-              <th style="width:118px">Volunteer</th>
-              <th style="width:118px;text-align:center">Status / Time</th>
-              <th style="width:152px;text-align:right">Actions</th>
+              <th style="width:52px;text-align:center">Bib</th>
+              <th style="width:106px">Start Time</th>
+              <th style="width:108px">First Name</th>
+              <th style="width:112px">Last Name</th>
+              <th style="width:108px">DOB</th>
+              <th style="width:105px">Partner First</th>
+              <th style="width:108px">Partner Last</th>
+              <th style="width:108px">Partner DOB</th>
+              <th style="width:166px">Category / Rig</th>
+              <th style="width:118px">Helper / Judge</th>
+              <th style="width:116px;text-align:center">Status / Time</th>
+              <th style="width:150px;text-align:right">Actions</th>
             </tr>
           </thead>
           <tbody id="entries-tbody"></tbody>
@@ -628,6 +734,24 @@
   </main>
 
   <!-- MODAL: EDIT ATHLETE & SPLITS -->
+  <div class="modal-backdrop" id="rfid-modal">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="rfid-modal-title">
+      <div class="card-title" id="rfid-modal-title">RFID check-in</div>
+      <p id="rfid-entry-name"></p>
+      <p style="font-size:0.8rem;color:var(--muted)">Type or scan the tag's EPC. Doubles teams use one tag and must start and finish together. Clear the field to remove the tag.</p>
+      <p id="rfid-legacy-warning" style="font-size:0.8rem;color:var(--yellow)" hidden></p>
+      <form onsubmit="saveRfidAssignment(event)">
+        <label for="rfid-primary">Athlete or team tag EPC</label>
+        <input id="rfid-primary" type="text" autocomplete="off" spellcheck="false" />
+        <p id="rfid-error" role="alert" style="color:var(--red)"></p>
+        <div style="display:flex;gap:0.5rem;margin-top:1rem">
+          <button type="submit" class="btn" id="rfid-save">Save tag</button>
+          <button type="button" class="btn" onclick="closeRfidModal()">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="splits-modal">
     <div class="modal-box">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem">
@@ -803,7 +927,56 @@
     let currentEventId = {{ active_event_id or 'null' }};
     let currentState = null;
     let editingEntry = null;
+    let rfidEntryId = null;
     let adminDayFilter = 'all';
+
+    function openRfidModal(entryId) {
+      const entry = currentState?.entries.find(e => e.id === entryId);
+      if (!entry) return;
+      rfidEntryId = entryId;
+      document.getElementById('rfid-entry-name').textContent = entry.full_display_name || entry.display_name;
+      document.getElementById('rfid-primary').value = entry.rfid_epc || entry.partner_rfid_epc || '';
+      const warning = document.getElementById('rfid-legacy-warning');
+      warning.hidden = !entry.partner_rfid_epc;
+      warning.textContent = entry.partner_rfid_epc
+        ? `Existing partner tag: ${entry.partner_rfid_epc}. Saving replaces the team's assignments with the single tag above.`
+        : '';
+      document.getElementById('rfid-error').textContent = '';
+      document.getElementById('rfid-modal').classList.add('open');
+      document.getElementById('rfid-primary').focus();
+    }
+
+    function closeRfidModal() {
+      document.getElementById('rfid-modal').classList.remove('open');
+      rfidEntryId = null;
+    }
+
+    async function saveRfidAssignment(event) {
+      event.preventDefault();
+      const entryId = rfidEntryId;
+      const button = document.getElementById('rfid-save');
+      const error = document.getElementById('rfid-error');
+      button.disabled = true;
+      error.textContent = '';
+      try {
+        const response = await fetch(`/api/hyrox/entries/${entryId}/rfid-assign`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rfid_epc: document.getElementById('rfid-primary').value.trim(),
+            partner_rfid_epc: '',
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not save tag assignment.');
+        closeRfidModal();
+        await refreshEventState();
+      } catch (err) {
+        error.textContent = err.message || 'Could not connect to save tags.';
+      } finally {
+        button.disabled = false;
+      }
+    }
 
     function setAdminDayFilter(dayVal) {
       adminDayFilter = dayVal;
@@ -832,19 +1005,71 @@
       await refreshEventState();
     }
 
+    function getDayTimeRangeLabel(dayNum) {
+      const heats = (currentState?.heats || []).filter(h => Number(h.day_number || 1) === Number(dayNum) && h.start_time);
+      if (heats.length > 0) {
+        const sorted = heats.map(h => h.start_time).sort();
+        const firstT = sorted[0];
+        const lastT = sorted[sorted.length - 1];
+        return firstT === lastT ? firstT : `${firstT}–${lastT}`;
+      }
+      if (Number(dayNum) === 1) {
+        const s = document.getElementById('wk-day1-start')?.value || '08:00';
+        const e = document.getElementById('wk-day1-end')?.value || '17:00';
+        return `${s}–${e}`;
+      }
+      const s2 = document.getElementById('wk-day2-start')?.value || '08:00';
+      const e2 = document.getElementById('wk-day2-end')?.value || '17:00';
+      return `${s2}–${e2}`;
+    }
+
+    function syncEventSetupInputsFromState() {
+      const ev = currentState?.event;
+      if (!ev) return;
+      const nameEl = document.getElementById('wk-ev-name');
+      const satEl = document.getElementById('wk-sat-date');
+      const sunEl = document.getElementById('wk-sun-date');
+      const intEl = document.getElementById('wk-interval');
+      if (nameEl) nameEl.value = ev.name || '';
+      if (satEl && ev.event_date) satEl.value = ev.event_date;
+      if (sunEl) {
+        sunEl.value = (Number(ev.num_days || 2) === 1) ? '' : (ev.end_date || ev.event_date || '');
+      }
+      if (intEl && ev.wave_interval_mins) intEl.value = ev.wave_interval_mins;
+
+      const d1Heats = (currentState?.heats || []).filter(h => Number(h.day_number || 1) === 1 && h.start_time).map(h => h.start_time).sort();
+      if (d1Heats.length) {
+        const d1s = document.getElementById('wk-day1-start');
+        const d1e = document.getElementById('wk-day1-end');
+        if (d1s) d1s.value = d1Heats[0];
+        if (d1e) d1e.value = d1Heats[d1Heats.length - 1];
+      }
+      const d2Heats = (currentState?.heats || []).filter(h => Number(h.day_number || 1) === 2 && h.start_time).map(h => h.start_time).sort();
+      if (d2Heats.length) {
+        const d2s = document.getElementById('wk-day2-start');
+        const d2e = document.getElementById('wk-day2-end');
+        if (d2s) d2s.value = d2Heats[0];
+        if (d2e) d2e.value = d2Heats[d2Heats.length - 1];
+      }
+    }
+
     async function refreshEventState() {
       if (!currentEventId) return;
       const res = await fetch(`/api/hyrox/events/${currentEventId}/state`);
       if (!res.ok) return;
       currentState = await res.json();
+      document.querySelectorAll('[data-event-link]').forEach(link => {
+        link.href = `${link.dataset.eventLink}?event_id=${encodeURIComponent(currentEventId)}`;
+      });
       if (dirtyRowDrafts && dirtyRowDrafts.size > 0) {
         dirtyRowDrafts.forEach((patch, eid) => applyPatchToLocalEntry(eid, patch));
       }
+      syncEventSetupInputsFromState();
       populateHeatDropdown();
       renderEntriesTable();
       const slModal = document.getElementById('start-list-modal');
-      if (slModal && slModal.classList.contains('active')) {
-        renderStartListContent();
+      if (slModal && (slModal.classList.contains('active') || slModal.classList.contains('open'))) {
+        renderStartListView();
       }
     }
 
@@ -852,7 +1077,43 @@
       const satInput = document.getElementById('wk-sat-date');
       const sunInput = document.getElementById('wk-sun-date');
       if (satInput && !satInput.value) satInput.value = '2026-11-28';
-      if (sunInput && !sunInput.value) sunInput.value = '2026-11-29';
+      if (sunInput && !sunInput.value && sunInput.dataset.cleared !== '1') sunInput.value = '2026-11-29';
+    }
+
+    function setEventWindowPreset(d1Start, d1End, d2Start, d2End, intervalMins) {
+      const d1s = document.getElementById('wk-day1-start');
+      const d1e = document.getElementById('wk-day1-end');
+      const d2s = document.getElementById('wk-day2-start');
+      const d2e = document.getElementById('wk-day2-end');
+      const intEl = document.getElementById('wk-interval');
+      if (d1s) d1s.value = d1Start;
+      if (d1e) d1e.value = d1End;
+      if (d2s) d2s.value = d2Start;
+      if (d2e) d2e.value = d2End;
+      if (intEl && intervalMins) intEl.value = intervalMins;
+    }
+
+    async function addOpenSlots() {
+      if (!currentEventId) return alert('Select an event first.');
+      const interval = Number(document.getElementById('wk-interval').value);
+      if (!Number.isInteger(interval) || interval < 1 || interval > 60) {
+        return alert('Enter a slot interval between 1 and 60 minutes.');
+      }
+      const status = document.getElementById('wk-setup-status');
+      status.style.display = 'block';
+      status.textContent = 'Adding open slots…';
+      try {
+        const res = await fetch(`/api/hyrox/events/${currentEventId}/open-slots`, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({interval_mins: interval}),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not add slots.');
+        await refreshEventState();
+        status.textContent = `Added ${data.created_count} open slots. Existing slots and athletes were kept.`;
+      } catch (error) {
+        status.textContent = error.message || 'Could not add slots.';
+      }
     }
 
     function setWeekendDatePreset(satIso, sunIso) {
@@ -875,21 +1136,35 @@
       setWeekendDatePreset(toIso(sat), toIso(sun));
     }
 
-    async function setupWeekendEvent(useCurrentEvent) {
+    async function setupWeekendEvent(useCurrentEvent, syncTeamUp = !useCurrentEvent, forceNew = false) {
       initWeekendSetupDates();
       const satDate = document.getElementById('wk-sat-date').value;
-      const sunDate = document.getElementById('wk-sun-date').value;
+      const sunDate = (document.getElementById('wk-sun-date').value || '').trim();
+      const day1Start = (document.getElementById('wk-day1-start')?.value || '08:00').trim();
+      const day1End = (document.getElementById('wk-day1-end')?.value || '16:00').trim();
+      const day2Start = (document.getElementById('wk-day2-start')?.value || '08:00').trim();
+      const day2End = (document.getElementById('wk-day2-end')?.value || '16:00').trim();
       const intervalMins = parseInt(document.getElementById('wk-interval').value || '5', 10);
       const customName = document.getElementById('wk-ev-name').value.trim();
       const statusEl = document.getElementById('wk-setup-status');
       statusEl.style.display = 'block';
-      statusEl.innerHTML = `<span style="color:var(--yellow)">⏳ Setting up Saturday (${satDate} 14:00–17:00) &amp; Sunday (${sunDate} 10:00–14:00) slots...</span>`;
+      const windowDesc = sunDate
+        ? `Day 1 (${satDate} ${day1Start}–${day1End}) &amp; Day 2 (${sunDate} ${day2Start}–${day2End})`
+        : `Day 1 (${satDate} ${day1Start}–${day1End})`;
+      statusEl.innerHTML = `<span style="color:var(--yellow)">⏳ Setting up ${windowDesc} slots (${intervalMins}m interval)...</span>`;
 
       const payload = {
         saturday_date: satDate,
         sunday_date: sunDate,
+        num_days: sunDate ? 2 : 1,
+        day1_start: day1Start,
+        day1_end: day1End,
+        day2_start: day2Start,
+        day2_end: day2End,
         interval_mins: intervalMins,
-        sync_teamup: true,
+        sync_teamup: syncTeamUp,
+        clear_empty_heats: false,
+        force_new: forceNew,
       };
       if (customName) payload.name = customName;
       if (useCurrentEvent && currentEventId) payload.event_id = currentEventId;
@@ -905,10 +1180,50 @@
         const syncNote = data.synced_count
           ? ` · Synced <strong>${data.synced_count}</strong> TeamUp sign-ups!`
           : (data.teamup_sync_error ? ` · TeamUp note: ${escapeHtml(data.teamup_sync_error)}` : '');
-        statusEl.innerHTML = `<span style="color:var(--green);font-weight:700">✅ Ready: ${escapeHtml(data.event.name)} (${data.heats_total_count} slots across Sat 14:00–17:00 &amp; Sun 10:00–14:00)${syncNote}</span>`;
+        statusEl.innerHTML = `<span style="color:var(--green);font-weight:700">✅ Ready: ${escapeHtml(data.event.name)} (${data.heats_total_count} slots across ${windowDesc})${syncNote}</span>`;
         await loadEventsList();
       } else {
         statusEl.innerHTML = `<span style="color:var(--red)">❌ ${escapeHtml(data.error || 'Could not set up weekend event')}</span>`;
+      }
+    }
+
+    async function loadFeb2026SimPreset() {
+      const statusEl = document.getElementById('wk-setup-status');
+      if (statusEl) {
+        statusEl.style.display = 'block';
+        statusEl.innerHTML = `<span style="color:var(--yellow)">⏳ Loading HYROX SIM 2026 — Sat 7th &amp; Sun 8th February (62 Competitors, Helpers &amp; Change Weight blocks)...</span>`;
+      }
+      const res = await fetch('/api/hyrox/events/load-feb-2026-sim', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        currentEventId = data.event.id;
+        if (statusEl) {
+          statusEl.innerHTML = `<span style="color:var(--green);font-weight:700">✅ Loaded ${escapeHtml(data.event.name)} (${data.entries_count} entries across Saturday 7th Feb &amp; Sunday 8th Feb)</span>`;
+        }
+        await loadEventsList();
+      }
+    }
+
+    async function autoNumberBibsPerBlock() {
+      if (!currentEventId) return;
+      const res = await fetch(`/api/hyrox/events/${currentEventId}/auto-bibs`, { method: 'POST' });
+      if (res.ok) {
+        await refreshEventState();
+      }
+    }
+
+    async function copyBriefingWhatsApp() {
+      const txt = (document.getElementById('event-briefing-textarea')?.value || '').trim();
+      const btn = document.getElementById('btn-copy-briefing');
+      try {
+        await navigator.clipboard.writeText(txt);
+        if (btn) {
+          const orig = btn.textContent;
+          btn.textContent = '✅ Briefing Copied!';
+          setTimeout(() => { btn.textContent = orig; }, 1800);
+        }
+      } catch (e) {
+        prompt('Copy Judging & Athlete Briefing:', txt);
       }
     }
 
@@ -943,10 +1258,12 @@
       const sel = document.getElementById('qa-heat');
       if (!sel) return;
       const heats = currentState?.heats || [];
-      sel.innerHTML = `<option value="">Auto Slot</option>` + heats.map(h => {
-        const dayShort = (h.day_number || 1) === 2 ? 'Sun' : 'Sat';
+      const selected = sel.value;
+      sel.innerHTML = `<option value="">Select a time slot</option>` + heats.map(h => {
+        const dayShort = (h.day_number || 1) === 2 ? 'Day 2' : 'Day 1';
         return `<option value="${h.id}">${dayShort} ${h.start_time}${h.assigned_lanes ? ' · Assigned' : ''}</option>`;
       }).join('');
+      if (heats.some(h => String(h.id) === selected)) sel.value = selected;
     }
 
     function cleanSplitLabel(str) {
@@ -966,10 +1283,10 @@
     ];
 
     const SIGNUP_GROUP_META = [
-      { key: 'male_solo', title: 'MALE SOLO', day: '1', window: 'Sat 14:00–17:00', color: '#38bdf8' },
-      { key: 'male_mixed_doubles', title: 'MALE / MIXED DOUBLES', day: '1', window: 'Sat 14:00–17:00', color: '#3dff4f' },
-      { key: 'female_solo', title: 'FEMALE SOLO', day: '2', window: 'Sun 10:00–14:00', color: '#f472b6' },
-      { key: 'female_doubles', title: 'FEMALE DOUBLES', day: '2', window: 'Sun 10:00–14:00', color: '#c084fc' },
+      { key: 'male_solo', title: 'MALE SOLO', color: '#38bdf8' },
+      { key: 'male_mixed_doubles', title: 'MALE / MIXED DOUBLES', color: '#3dff4f' },
+      { key: 'female_solo', title: 'FEMALE SOLO', color: '#f472b6' },
+      { key: 'female_doubles', title: 'FEMALE DOUBLES', color: '#c084fc' },
     ];
 
     const WEIGHT_RIG_META = [
@@ -1072,9 +1389,33 @@
       return (a.id || 0) - (b.id || 0);
     }
 
+    function getStartSheetCategoryHeading(divKey, dayNum) {
+      const map = {
+        men_open: Number(dayNum) === 1 ? 'Solo Men' : 'Solo Open Men',
+        men_pro: 'Solo Pro Men',
+        men_doubles: Number(dayNum) === 2 ? 'Doubles Men' : 'Male Doubles',
+        men_pro_doubles: "Men's Pro Doubles",
+        mixed_doubles: 'Mixed Doubles',
+        women_open: 'Solo Open Female',
+        women_pro: 'Solo Pro Female',
+        women_doubles: 'Female Doubles',
+        women_pro_doubles: 'Female – Pro Doubles',
+      };
+      return map[divKey] || divKey || 'Open';
+    }
+
+    function needsWeightChangeBanner(prevDiv, curDiv) {
+      if (!prevDiv || !curDiv || prevDiv === curDiv) return false;
+      const r1 = getRigMetaForDivision(prevDiv).key;
+      const r2 = getRigMetaForDivision(curDiv).key;
+      if (r1 !== r2) return true;
+      if (prevDiv === 'women_pro_doubles' || curDiv === 'women_pro_doubles') return true;
+      return false;
+    }
+
     function renderSingleSpreadsheetRow(e, heats) {
       const heatOpts = `<option value="">Unassigned</option>` + heats.map(h => {
-        const dayShort = (h.day_number || 1) === 2 ? 'Sun' : 'Sat';
+        const dayShort = (h.day_number || 1) === 2 ? 'Day 2' : 'Day 1';
         return `<option value="${h.id}" ${e.heat_id === h.id ? 'selected' : ''}>${dayShort} ${h.start_time}</option>`;
       }).join('');
 
@@ -1099,9 +1440,21 @@
         : '';
       const isDirty = dirtyRowDrafts.has(e.id);
       const isSolo = SOLO_DIVISIONS.includes(e.division);
+      const volRaw = String(e.volunteer_name || '').trim();
+      const isOwnJudge = volRaw.toLowerCase() === 'own judge';
+      const volStyle = isOwnJudge
+        ? 'width:100%;font-size:0.8rem;font-weight:800;background:rgba(250,204,21,0.22);border-color:#facc15;color:#fde047'
+        : 'width:100%;font-size:0.8rem';
 
       return `
         <tr id="entry-row-${e.id}" data-entry-id="${e.id}" style="${isDirty ? 'background:rgba(61,255,79,0.06);' : ''}">
+          <td>
+            <input type="text" class="cell-input" id="row-bib-${e.id}" data-col="bib" value="${escapeHtml(e.bib_number || '')}" placeholder="#"
+              oninput="onInlineTextInput(${e.id})"
+              onchange="saveSingleRowQuietly(${e.id})"
+              onkeydown="onSpreadsheetCellKeydown(event, ${e.id}, 'bib')"
+              style="width:100%;text-align:center;font-weight:900;font-size:0.82rem;color:#f8fafc" />
+          </td>
           <td>
             <select class="cell-select" id="row-heat-${e.id}" data-col="heat" onchange="onInlineHeatChange(${e.id}, this.value)"
               style="width:100%;font-weight:800;border-color:${slotBorderColor};color:${slotTextColor}">
@@ -1160,11 +1513,11 @@
             </div>
           </td>
           <td>
-            <input type="text" class="cell-input" id="row-vol-${e.id}" data-col="vol" value="${escapeHtml(e.volunteer_name || '')}" placeholder="Volunteer"
+            <input type="text" class="cell-input" id="row-vol-${e.id}" data-col="vol" list="volunteer-judges-datalist" value="${escapeHtml(volRaw)}" placeholder="Helper / Own Judge"
               oninput="onInlineTextInput(${e.id})"
               onchange="saveSingleRowQuietly(${e.id})"
               onkeydown="onSpreadsheetCellKeydown(event, ${e.id}, 'vol')"
-              style="width:100%;font-size:0.8rem" />
+              style="${volStyle}" />
           </td>
           <td style="text-align:center;white-space:nowrap">
             <span class="pill ${statusClass}">${e.status}</span>
@@ -1173,6 +1526,7 @@
           </td>
           <td style="text-align:right;white-space:nowrap">
             <div style="display:inline-flex;gap:0.25rem;align-items:center;justify-content:flex-end">
+              <button type="button" class="btn-xs" onclick="openRfidModal(${e.id})">${e.rfid_epc || e.partner_rfid_epc ? 'RFID paired' : 'Pair RFID'}</button>
               <a href="/hyrox/results/${e.id}" target="_blank" class="btn-xs" style="border-color:rgba(61,255,79,0.45);color:var(--green)">🏆 Results &amp; Card</a>
               <button type="button" class="btn-xs btn-red" onclick="quickDeleteEntry(${e.id})">Delete</button>
             </div>
@@ -1183,7 +1537,7 @@
 
     function renderEntriesTable() {
       if (!currentState) return;
-      const COLSPAN = 11;
+      const COLSPAN = 12;
       const filterDiv = (document.getElementById('filter-division') || {}).value || 'all';
       const filterGroup = (document.getElementById('filter-signup-group') || {}).value || 'all';
       const filterStatus = (document.getElementById('filter-status') || {}).value || 'all';
@@ -1214,14 +1568,16 @@
       }
 
       const rowsHtml = [];
+      const day1Range = getDayTimeRangeLabel(1);
+      const day2Range = getDayTimeRangeLabel(2);
 
       if (groupByMode === 'day_time') {
         const sessionBlocks = [
           {
             key: 'sat',
             day: 1,
-            title: 'SATURDAY SESSION · DAY 1',
-            window: (currentState.event?.event_date || 'Sat') + ' · 14:00–17:00',
+            title: 'DAY 1 SESSION',
+            window: (currentState.event?.event_date || 'Day 1') + ' · ' + day1Range,
             color: '#38bdf8',
             bg: 'rgba(56, 189, 248, 0.08)',
             filterFn: e => Boolean(e.heat_id) && Number(e.heat_day_number || 1) === 1,
@@ -1229,8 +1585,8 @@
           {
             key: 'sun',
             day: 2,
-            title: 'SUNDAY SESSION · DAY 2',
-            window: (currentState.event?.end_date || 'Sun') + ' · 10:00–14:00',
+            title: 'DAY 2 SESSION',
+            window: (currentState.event?.end_date || 'Day 2') + ' · ' + day2Range,
             color: '#f472b6',
             bg: 'rgba(244, 114, 182, 0.08)',
             filterFn: e => Boolean(e.heat_id) && Number(e.heat_day_number || 1) === 2,
@@ -1239,7 +1595,7 @@
             key: 'unassigned',
             day: 0,
             title: 'UNASSIGNED WAVE SLOTS',
-            window: 'Assign a Saturday or Sunday wave time',
+            window: 'Assign a Day 1 or Day 2 wave time',
             color: '#facc15',
             bg: 'rgba(250, 204, 21, 0.08)',
             filterFn: e => !e.heat_id,
@@ -1248,6 +1604,7 @@
 
         sessionBlocks.forEach(sess => {
           if (adminDayFilter !== 'all' && sess.day !== 0 && String(sess.day) !== String(adminDayFilter)) return;
+          if (sess.day === 2 && Number(currentState.event?.num_days || 2) === 1 && !entries.some(sess.filterFn)) return;
           const sessEntries = entries.filter(sess.filterFn).slice().sort((a, b) => compareSpreadsheetEntries(a, b, sortByMode));
           if (!sessEntries.length && sess.key === 'unassigned') return;
 
@@ -1276,20 +1633,32 @@
             return;
           }
 
-          let prevRigKey = null;
+          let prevDivKey = null;
           sessEntries.forEach(e => {
             const curRig = getRigMetaForDivision(e.division);
-            if (sortByMode === 'time' && prevRigKey && prevRigKey !== curRig.key && sess.key !== 'unassigned') {
-              const prevRig = WEIGHT_RIG_META.find(r => r.key === prevRigKey) || curRig;
-              rowsHtml.push(`
-                <tr>
-                  <td colspan="${COLSPAN}" style="background:rgba(250,204,21,0.09);border-top:1px dashed rgba(250,204,21,0.45);border-bottom:1px dashed rgba(250,204,21,0.45);padding:0.2rem 0.65rem;font-size:0.72rem;font-weight:800;color:var(--yellow)">
-                    🔧 EQUIPMENT CHANGEOVER AT ${escapeHtml(e.heat_start_time || 'NEXT WAVE')}: ${escapeHtml(prevRig.badge)} → ${escapeHtml(curRig.badge)} (${escapeHtml(curRig.weights)})
-                  </td>
-                </tr>
-              `);
+            if (sortByMode === 'time' && sess.key !== 'unassigned') {
+              if (prevDivKey && needsWeightChangeBanner(prevDivKey, e.division)) {
+                const prevRig = getRigMetaForDivision(prevDivKey);
+                rowsHtml.push(`
+                  <tr>
+                    <td colspan="${COLSPAN}" style="background:rgba(34,197,94,0.22);border-top:2px solid #22c55e;border-bottom:2px solid #22c55e;padding:0.24rem 0.65rem;font-family:'Barlow Condensed',sans-serif;font-size:0.86rem;font-weight:900;color:#4ade80;letter-spacing:0.04em;text-align:center">
+                      🏋️ CHANGE WEIGHT AT ${escapeHtml(e.heat_start_time || 'NEXT WAVE')} — ${escapeHtml(prevRig.badge)} → ${escapeHtml(curRig.badge)} (${escapeHtml(curRig.weights)})
+                    </td>
+                  </tr>
+                `);
+              }
+              if (prevDivKey !== e.division) {
+                const catHeading = getStartSheetCategoryHeading(e.division, sess.day);
+                rowsHtml.push(`
+                  <tr>
+                    <td colspan="${COLSPAN}" style="background:rgba(250,204,21,0.16);border-top:1px solid rgba(250,204,21,0.55);border-bottom:1px solid rgba(250,204,21,0.45);padding:0.2rem 0.65rem;font-family:'Barlow Condensed',sans-serif;font-size:0.88rem;font-weight:900;color:#fde047;letter-spacing:0.04em">
+                      🏷️ ${escapeHtml(catHeading)} <span style="font-size:0.72rem;font-weight:700;color:#fef08a;margin-left:0.35rem">(${escapeHtml(curRig.weights)})</span>
+                    </td>
+                  </tr>
+                `);
+              }
+              prevDivKey = e.division;
             }
-            prevRigKey = curRig.key;
             rowsHtml.push(renderSingleSpreadsheetRow(e, heats));
           });
         });
@@ -1334,7 +1703,6 @@
       } else {
         SIGNUP_GROUP_META.forEach(grp => {
           if (filterGroup !== 'all' && filterGroup !== grp.key) return;
-          if (adminDayFilter !== 'all' && adminDayFilter !== grp.day) return;
           const grpEntries = entries
             .filter(e => inferGroupKeyForEntry(e) === grp.key)
             .slice()
@@ -1347,7 +1715,6 @@
                 <div style="display:flex;justify-content:space-between;align-items:center">
                   <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:0.92rem;color:${grp.color};letter-spacing:0.03em">
                     ${grp.title}
-                    <span style="color:var(--muted);font-weight:700;font-size:0.74rem;margin-left:0.35rem">(${grp.window})</span>
                   </div>
                   <span class="pill" style="background:rgba(255,255,255,0.08);color:${grp.color};font-weight:900">${grpEntries.length}</span>
                 </div>
@@ -1405,6 +1772,7 @@
     }
 
     function buildPatchFromRowDom(entryId) {
+      const bibInput = document.getElementById(`row-bib-${entryId}`);
       const heatSel = document.getElementById(`row-heat-${entryId}`);
       const firstInput = document.getElementById(`row-first-${entryId}`);
       const lastInput = document.getElementById(`row-last-${entryId}`);
@@ -1416,6 +1784,7 @@
       const volInput = document.getElementById(`row-vol-${entryId}`);
 
       let divVal = divSel ? divSel.value : 'men_open';
+      const bib_number = (bibInput ? bibInput.value : '').trim();
       const first_name = (firstInput ? firstInput.value : '').trim();
       const last_name = (lastInput ? lastInput.value : '').trim();
       const dob = (dobInput ? dobInput.value : '').trim();
@@ -1434,6 +1803,7 @@
       const heatVal = heatSel ? heatSel.value : '';
       return {
         id: entryId,
+        bib_number,
         heat_id: heatVal ? parseInt(heatVal, 10) : null,
         first_name,
         last_name,
@@ -1452,6 +1822,7 @@
       if (!currentState || !Array.isArray(currentState.entries)) return;
       const entry = currentState.entries.find(x => x.id === entryId);
       if (!entry) return;
+      if (patch.bib_number !== undefined) entry.bib_number = patch.bib_number;
       entry.heat_id = patch.heat_id;
       const heatObj = (currentState.heats || []).find(h => h.id === patch.heat_id);
       entry.heat_start_time = heatObj ? (heatObj.start_time || '') : '';
@@ -1726,6 +2097,7 @@
       const display_name = `${first_name} ${last_name}`.trim() || legacy_name;
       const partner_name = `${partner_first_name} ${partner_last_name}`.trim() || (document.getElementById('qa-partner')?.value || '').trim();
       if (!display_name) return alert('Enter an athlete First Name / Last Name.');
+      if (!document.getElementById('qa-heat').value) return alert('Select a time slot for this athlete.');
       const res = await fetch(`/api/hyrox/events/${currentEventId}/entries`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1743,11 +2115,12 @@
           age_category: (document.getElementById('qa-age')?.value || '30-34'),
           heat_id: (document.getElementById('qa-heat')?.value || '') || null,
           heat_time: (document.getElementById('qa-time')?.value || '').trim(),
+          expected_time: (document.getElementById('qa-expected-time')?.value || '').trim(),
           volunteer_name: (document.getElementById('qa-volunteer')?.value || '').trim(),
         }),
       });
       if (res.ok) {
-        ['qa-first-name', 'qa-last-name', 'qa-dob', 'qa-partner-first', 'qa-partner-last', 'qa-partner-dob', 'qa-name', 'qa-partner', 'qa-email', 'qa-time'].forEach(id => {
+        ['qa-first-name', 'qa-last-name', 'qa-dob', 'qa-partner-first', 'qa-partner-last', 'qa-partner-dob', 'qa-name', 'qa-partner', 'qa-email', 'qa-time', 'qa-expected-time'].forEach(id => {
           const el = document.getElementById(id);
           if (el) el.value = '';
         });
@@ -2040,7 +2413,8 @@
       await loadTeamUpStatus();
       if (testRes.ok && data.ok) {
         if (data.provider_id) document.getElementById('tu-provider-id').value = data.provider_id;
-        msgEl.innerHTML = `<span style="color:var(--green);font-weight:700">✅ Connected to TeamUp v2 (Provider #${data.provider_id || 'OK'})</span>`;
+        msgEl.innerHTML = `<span style="color:var(--green);font-weight:700">✅ Connected to TeamUp v2 (Provider #${data.provider_id || 'OK'}) — syncing Solo & Doubles forms...</span>`;
+        await setupTeamUpSoloDoublesForms();
       } else {
         msgEl.innerHTML = `<span style="color:var(--yellow)">Saved config · Live verify: ${data.error || 'Token not verified yet'}</span>`;
       }
@@ -2104,6 +2478,29 @@
       }
     }
 
+    async function setupTeamUpSoloDoublesForms() {
+      const msgEl = document.getElementById('tu-status-msg');
+      const api_token = ((document.getElementById('tu-api-token') || {}).value || '').trim();
+      const provider_id = ((document.getElementById('tu-provider-id') || {}).value || '').trim();
+      msgEl.textContent = 'Creating / updating Solo & Doubles sign-up forms in TeamUp...';
+      const payload = { update_existing: true };
+      if (api_token && !api_token.includes('••••')) payload.api_token = api_token;
+      if (provider_id) payload.provider_id = provider_id;
+      const res = await fetch('/api/hyrox/teamup/forms/setup-solo-doubles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        const sAct = (data.solo_form && data.solo_form.action) || 'ready';
+        const dAct = (data.doubles_form && data.doubles_form.action) || 'ready';
+        msgEl.innerHTML = `<span style="color:var(--green);font-weight:700">✅ TeamUp Forms Ready — Solo Form (#${(data.solo_form || {}).id || '?'}, ${sAct}: Male/Female + Open/Pro) · Doubles Form (#${(data.doubles_form || {}).id || '?'}, ${dAct}: Male/Female/Mixed + Open/Pro + Partner)</span>`;
+      } else {
+        msgEl.innerHTML = `<span style="color:var(--red)">${data.error || 'Failed to setup TeamUp forms'}</span>`;
+      }
+    }
+
     // ── Shareable / Screenshot Start List View ──────────────────────────────
     let startListDayFilter = 'all';
 
@@ -2112,13 +2509,17 @@
       return found ? found.short : (divKey || '').toUpperCase();
     }
 
-    function getGroupedStartListEntries() {
+    function getDayChronologicalStartList(dayFilterVal) {
       const entries = (currentState?.entries || []).filter(e => e.status !== 'dns');
-      const groups = [];
-      SIGNUP_GROUP_META.forEach(grp => {
-        if (startListDayFilter !== 'all' && String(grp.day) !== String(startListDayFilter)) return;
-        const grpEntries = entries
-          .filter(e => inferGroupKeyForEntry(e) === grp.key)
+      const daySheets = [];
+      const dayConfigs = [
+        { day: 1, title: 'SATURDAY START SHEET', dateStr: currentState?.event?.event_date || 'Day 1', color: '#38bdf8' },
+        { day: 2, title: 'SUNDAY START SHEET', dateStr: currentState?.event?.end_date || 'Day 2', color: '#f472b6' },
+      ];
+      dayConfigs.forEach(cfg => {
+        if (dayFilterVal && dayFilterVal !== 'all' && String(cfg.day) !== String(dayFilterVal)) return;
+        const dayEntries = entries
+          .filter(e => Number(e.heat_day_number || 1) === cfg.day)
           .slice()
           .sort((a, b) => {
             const ta = a.heat_start_time || '99:99';
@@ -2126,11 +2527,25 @@
             if (ta !== tb) return ta.localeCompare(tb);
             return (a.id || 0) - (b.id || 0);
           });
-        if (grpEntries.length > 0) {
-          groups.push({ meta: grp, entries: grpEntries });
+        if (dayEntries.length > 0) {
+          daySheets.push({ ...cfg, window: getDayTimeRangeLabel(cfg.day), entries: dayEntries });
         }
       });
-      return groups;
+      return daySheets;
+    }
+
+    function getGroupedStartListEntries() {
+      const sheets = getDayChronologicalStartList(startListDayFilter);
+      return sheets.map(s => ({
+        meta: {
+          key: `day_${s.day}`,
+          day: String(s.day),
+          title: `${s.title} (${s.dateStr})`,
+          window: s.window,
+          color: s.color,
+        },
+        entries: s.entries,
+      }));
     }
 
     function openStartListModal() {
@@ -2197,62 +2612,127 @@
         return;
       }
 
-      gridEl.innerHTML = groups.map(({ meta, entries }) => {
-        const dayPrefix = meta.day === '2' ? 'SUNDAY' : 'SATURDAY';
-        const rowsHtml = entries.map((e, idx) => {
-          const timeStr = e.heat_start_time || 'TBC';
-          const shortDiv = getShortDivBadge(e.division);
-          const bgRow = idx % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'transparent';
-          return `
-            <div style="display:grid;grid-template-columns:68px 1fr auto;align-items:center;gap:0.55rem;padding:0.42rem 0.65rem;background:${bgRow};border-bottom:1px solid rgba(255,255,255,0.06)">
-              <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:1.15rem;color:${meta.color};letter-spacing:0.03em">
-                ${escapeHtml(timeStr)}
+      const sheetsHtml = groups.map(({ meta, entries }) => {
+        const dayNum = parseInt(meta.day, 10) || 1;
+        let prevDiv = null;
+        const rowsHtml = [];
+
+        // Column header row matching CS Fitness Excel sheet: Bib Number | Competitor | Start time | Helper
+        rowsHtml.push(`
+          <div style="display:grid;grid-template-columns:54px 1fr 78px 130px;align-items:center;gap:0.45rem;padding:0.35rem 0.65rem;background:rgba(255,255,255,0.06);border-bottom:1px solid rgba(255,255,255,0.14);font-family:'Barlow Condensed',sans-serif;font-size:0.74rem;font-weight:900;text-transform:uppercase;letter-spacing:0.06em;color:#cbd5e1">
+            <div style="text-align:center">Bib #</div>
+            <div>Competitor</div>
+            <div style="text-align:center">Start Time</div>
+            <div>Helper</div>
+          </div>
+        `);
+
+        entries.forEach((e, idx) => {
+          const curRig = getRigMetaForDivision(e.division);
+          if (prevDiv && needsWeightChangeBanner(prevDiv, e.division)) {
+            rowsHtml.push(`
+              <div style="background:#22c55e;color:#052e16;font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:0.9rem;letter-spacing:0.06em;text-align:center;padding:0.22rem 0.65rem;text-transform:uppercase;border-bottom:1px solid rgba(0,0,0,0.25)">
+                🏋️ Change Weight — ${escapeHtml(curRig.weights)}
               </div>
-              <div style="font-weight:800;font-size:0.9rem;color:#f3f4f6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+            `);
+          }
+          if (prevDiv !== e.division) {
+            const catTitle = getStartSheetCategoryHeading(e.division, dayNum);
+            rowsHtml.push(`
+              <div style="background:#facc15;color:#090b0f;font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:0.92rem;letter-spacing:0.04em;text-align:center;padding:0.22rem 0.65rem;border-bottom:1px solid rgba(0,0,0,0.2)">
+                ${escapeHtml(catTitle)}
+              </div>
+            `);
+          }
+          prevDiv = e.division;
+
+          const timeStr = e.heat_start_time || 'TBC';
+          const bibStr = e.bib_number || String(idx + 1);
+          const helperStr = (e.volunteer_name || '').trim();
+          const isOwnJudge = helperStr.toLowerCase() === 'own judge';
+          const bgRow = idx % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'transparent';
+          const helperBadge = isOwnJudge
+            ? `<span style="display:inline-block;background:#facc15;color:#090b0f;font-weight:900;font-size:0.74rem;padding:0.12rem 0.45rem;border-radius:4px">Own Judge</span>`
+            : `<span style="font-weight:700;font-size:0.8rem;color:#e2e8f0">${escapeHtml(helperStr || '—')}</span>`;
+
+          rowsHtml.push(`
+            <div style="display:grid;grid-template-columns:54px 1fr 78px 130px;align-items:center;gap:0.45rem;padding:0.36rem 0.65rem;background:${bgRow};border-bottom:1px solid rgba(255,255,255,0.06)">
+              <div style="text-align:center;font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:0.95rem;color:#94a3b8">
+                ${escapeHtml(bibStr)}
+              </div>
+              <div style="font-weight:800;font-size:0.88rem;color:#f3f4f6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                 ${escapeHtml(e.full_display_name)}
               </div>
-              <span style="font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:0.72rem;padding:0.12rem 0.42rem;border-radius:5px;border:1px solid ${e.division_color || meta.color};color:${e.division_color || meta.color};letter-spacing:0.04em">
-                ${escapeHtml(shortDiv)}
-              </span>
+              <div style="text-align:center;font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:1.08rem;color:${meta.color};letter-spacing:0.03em">
+                ${escapeHtml(timeStr)}
+              </div>
+              <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                ${helperBadge}
+              </div>
             </div>
-          `;
-        }).join('');
+          `);
+        });
 
         return `
-          <div style="background:#11151d;border:1px solid rgba(255,255,255,0.1);border-top:3px solid ${meta.color};border-radius:10px;overflow:hidden">
+          <div style="background:#11151d;border:1px solid rgba(255,255,255,0.12);border-top:3px solid ${meta.color};border-radius:10px;overflow:hidden">
             <div style="display:flex;justify-content:space-between;align-items:center;padding:0.5rem 0.7rem;background:rgba(255,255,255,0.04);border-bottom:1px solid rgba(255,255,255,0.08)">
               <div>
-                <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:1.02rem;color:${meta.color};letter-spacing:0.04em">
-                  ${escapeHtml( dayPrefix + ' — ' + meta.title )}
+                <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:1.05rem;color:${meta.color};letter-spacing:0.04em">
+                  ${escapeHtml(meta.title)}
                 </div>
-                <div style="font-size:0.7rem;font-weight:700;color:var(--muted)">${escapeHtml(meta.window)}</div>
+                <div style="font-size:0.72rem;font-weight:700;color:var(--muted)">Window: ${escapeHtml(meta.window)}</div>
               </div>
-              <span class="pill" style="background:rgba(255,255,255,0.08);color:${meta.color};font-weight:900">${entries.length}</span>
+              <span class="pill" style="background:rgba(255,255,255,0.08);color:${meta.color};font-weight:900">${entries.length} Entries</span>
             </div>
-            <div>${rowsHtml}</div>
+            <div>${rowsHtml.join('')}</div>
           </div>
         `;
       }).join('');
+
+      const briefingTxt = (document.getElementById('event-briefing-textarea')?.value || '').trim();
+      const briefingHtml = briefingTxt ? `
+        <div style="grid-column:1 / -1;background:rgba(250,204,21,0.06);border:1px solid rgba(250,204,21,0.35);border-radius:10px;padding:0.75rem 0.9rem;margin-top:0.25rem">
+          <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:0.95rem;color:var(--yellow);letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.35rem">
+            📋 Judging &amp; Athlete Info — Iron Works Briefing
+          </div>
+          <pre style="margin:0;white-space:pre-wrap;font-family:'Inter',sans-serif;font-size:0.76rem;line-height:1.45;color:#e5e7eb">${escapeHtml(briefingTxt)}</pre>
+        </div>
+      ` : '';
+
+      gridEl.innerHTML = sheetsHtml + briefingHtml;
     }
 
     function buildStartListWhatsAppText() {
       const ev = currentState?.event || {};
       const groups = getGroupedStartListEntries();
       const lines = [
-        `🏁 *CS FITNESS — HYROX SIM START LIST*`,
-        `_${ev.name || 'HYROX Simulation'} · Train Hard & Be Sound_`,
+        `🏁 *CS FITNESS — ${ev.name || 'HYROX SIM START LIST'}*`,
         '',
       ];
       groups.forEach(({ meta, entries }) => {
-        const dayPrefix = meta.day === '2' ? 'SUNDAY' : 'SATURDAY';
-        lines.push(`*${dayPrefix} — ${meta.title}* (${meta.window})`);
+        const dayNum = parseInt(meta.day, 10) || 1;
+        lines.push(`📅 *${meta.title}* (${meta.window})`);
+        let prevDiv = null;
         entries.forEach(e => {
+          if (prevDiv && needsWeightChangeBanner(prevDiv, e.division)) {
+            lines.push(`🟢 *--- CHANGE WEIGHT ---*`);
+          }
+          if (prevDiv !== e.division) {
+            lines.push(`\n🟡 *${getStartSheetCategoryHeading(e.division, dayNum)}*`);
+          }
+          prevDiv = e.division;
           const t = e.heat_start_time || 'TBC';
-          const shortDiv = getShortDivBadge(e.division);
-          lines.push(`• *${t}* — ${e.full_display_name} _(${shortDiv})_`);
+          const bib = e.bib_number ? `#${e.bib_number} ` : '';
+          const helper = (e.volunteer_name || '').trim() ? ` — Helper: *${e.volunteer_name.trim()}*` : '';
+          lines.push(`• *${t}* | ${bib}${e.full_display_name}${helper}`);
         });
         lines.push('');
       });
+      const briefingTxt = (document.getElementById('event-briefing-textarea')?.value || '').trim();
+      if (briefingTxt) {
+        lines.push('━━━━━━━━━━━━━━━━━━━━');
+        lines.push(briefingTxt);
+      }
       return lines.join('\n').trim();
     }
 

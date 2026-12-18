@@ -594,6 +594,58 @@ def _age_int_to_category(age):
     return "60+"
 
 
+def resolve_progressive_division(format_type="", gender_type="", weight_tier="", fallback="men_open"):
+    """
+    Resolve a HYROX division key from the 3 progressive sign-up axes:
+      - format_type: 'solo' | 'partner' (or 'doubles' / 'pair')
+      - gender_type: 'male' | 'female' | 'mixed'
+      - weight_tier: 'open' | 'pro'
+    """
+    fmt = str(format_type or "").strip().lower()
+    gen = str(gender_type or "").strip().lower()
+    wgt = str(weight_tier or "").strip().lower()
+    if not (fmt or gen or wgt):
+        return normalize_division(fallback)
+
+    is_partner = fmt in ("partner", "doubles", "double", "pair", "pairs", "team")
+    is_pro = wgt in ("pro", "pros")
+    is_female = gen in ("female", "f", "women", "woman", "w")
+    is_mixed = gen in ("mixed", "mix", "coed")
+
+    if is_partner or is_mixed:
+        if is_mixed:
+            return "mixed_doubles"
+        if is_female:
+            return "women_pro_doubles" if is_pro else "women_doubles"
+        return "men_pro_doubles" if is_pro else "men_doubles"
+    else:
+        if is_female:
+            return "women_pro" if is_pro else "women_open"
+        return "men_pro" if is_pro else "men_open"
+
+
+def decompose_division_progressive(division_key):
+    """
+    Decompose a HYROX division key into the 3 progressive sign-up axes:
+      - format_type: 'solo' | 'partner'
+      - gender_type: 'male' | 'female' | 'mixed'
+      - weight_tier: 'open' | 'pro'
+    """
+    div_key = normalize_division(division_key or "men_open")
+    mapping = {
+        "men_open":          {"format_type": "solo",    "gender_type": "male",   "weight_tier": "open"},
+        "men_pro":           {"format_type": "solo",    "gender_type": "male",   "weight_tier": "pro"},
+        "women_open":        {"format_type": "solo",    "gender_type": "female", "weight_tier": "open"},
+        "women_pro":         {"format_type": "solo",    "gender_type": "female", "weight_tier": "pro"},
+        "men_doubles":       {"format_type": "partner", "gender_type": "male",   "weight_tier": "open"},
+        "men_pro_doubles":   {"format_type": "partner", "gender_type": "male",   "weight_tier": "pro"},
+        "women_doubles":     {"format_type": "partner", "gender_type": "female", "weight_tier": "open"},
+        "women_pro_doubles": {"format_type": "partner", "gender_type": "female", "weight_tier": "pro"},
+        "mixed_doubles":     {"format_type": "partner", "gender_type": "mixed",  "weight_tier": "open"},
+    }
+    return mapping.get(div_key, {"format_type": "solo", "gender_type": "male", "weight_tier": "open"})
+
+
 def get_prescription_for_split(division_key, split_index):
     div = HYROX_DIVISIONS.get(division_key) or HYROX_DIVISIONS["men_open"]
     tmpl = HYROX_SPLITS_TEMPLATE[split_index - 1]
@@ -687,6 +739,8 @@ def ensure_hyrox_tables(db):
             bib_number          TEXT NOT NULL DEFAULT '',
             division            TEXT NOT NULL DEFAULT 'men_open',
             age_category        TEXT NOT NULL DEFAULT '30-34',
+            expected_time       TEXT NOT NULL DEFAULT '',
+            hyrox_pb            TEXT NOT NULL DEFAULT '',
             volunteer_name      TEXT NOT NULL DEFAULT '',
             judge_pin           TEXT NOT NULL DEFAULT '',
             status              TEXT NOT NULL DEFAULT 'scheduled',
@@ -733,6 +787,24 @@ def ensure_hyrox_tables(db):
             summary             TEXT NOT NULL DEFAULT '',
             created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+
+        CREATE TABLE IF NOT EXISTS hyrox_rfid_reads (
+            id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id            INTEGER REFERENCES hyrox_events(id) ON DELETE CASCADE,
+            entry_id            INTEGER REFERENCES hyrox_entries(id) ON DELETE SET NULL,
+            epc                 TEXT NOT NULL,
+            antenna_port        INTEGER NOT NULL DEFAULT 1,
+            gate                TEXT NOT NULL DEFAULT 'OUT',
+            timestamp_ms        INTEGER NOT NULL,
+            peak_rssi_dbm       REAL,
+            read_count          INTEGER NOT NULL DEFAULT 1,
+            crossing_number     INTEGER,
+            split_index         INTEGER,
+            status              TEXT NOT NULL DEFAULT 'accepted',
+            source_device       TEXT NOT NULL DEFAULT 'pi-edge',
+            notes               TEXT NOT NULL DEFAULT '',
+            created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         """
     )
     ev_cols = {r["name"] for r in db.execute("PRAGMA table_info(hyrox_events)").fetchall()}
@@ -772,6 +844,14 @@ def ensure_hyrox_tables(db):
         ("partner_last_name", "TEXT NOT NULL DEFAULT ''"),
         ("partner_dob", "TEXT NOT NULL DEFAULT ''"),
         ("partner_email", "TEXT NOT NULL DEFAULT ''"),
+        ("expected_time", "TEXT NOT NULL DEFAULT ''"),
+        ("hyrox_pb", "TEXT NOT NULL DEFAULT ''"),
+        ("rfid_epc", "TEXT NOT NULL DEFAULT ''"),
+        ("partner_rfid_epc", "TEXT NOT NULL DEFAULT ''"),
+        ("rfid_flagged", "INTEGER NOT NULL DEFAULT 0"),
+        ("rfid_flag_reason", "TEXT NOT NULL DEFAULT ''"),
+        ("out_reads_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("in_reads_count", "INTEGER NOT NULL DEFAULT 0"),
     ]:
         if col_name not in entry_cols:
             db.execute(f"ALTER TABLE hyrox_entries ADD COLUMN {col_name} {col_def}")
@@ -1294,6 +1374,188 @@ ROXFIT_SPLIT_LABELS = {
 }
 
 
+def _parse_target_finish_ms(expected_time_str="", hyrox_pb_str="", division_key="men_open"):
+    """
+    Parse an athlete's Expected Finish Time or HYROX PB string (e.g. '01:12:00', '1:15',
+    '72:00', '75 mins') into milliseconds, falling back to realistic division defaults.
+    """
+    for raw in (expected_time_str, hyrox_pb_str):
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        # Handle "1h 15m" or "72 mins"
+        m_hm = re.search(r"(\d+)\s*h(?:ours?|r|rs)?\s*(\d+)?", s, re.IGNORECASE)
+        if m_hm:
+            hh = int(m_hm.group(1))
+            mm = int(m_hm.group(2) or 0)
+            return (hh * 3600 + mm * 60) * 1000
+        m_mins = re.search(r"^(\d{2,3})\s*(?:m|min|mins|minutes)?$", s, re.IGNORECASE)
+        if m_mins:
+            mins = int(m_mins.group(1))
+            if 35 <= mins <= 180:
+                return mins * 60 * 1000
+        if ":" in s:
+            parts = [p.strip() for p in s.split(":")]
+            try:
+                if len(parts) == 3:
+                    h, m, sec = int(parts[0]), int(parts[1]), float(parts[2])
+                    return int(round((h * 3600 + m * 60 + sec) * 1000))
+                if len(parts) == 2:
+                    p0, p1 = int(parts[0]), int(float(parts[1]))
+                    # Distinguish H:MM (e.g. "1:15" = 1h 15m) from MM:SS (e.g. "72:00" = 72m 00s)
+                    if p0 <= 3 and p1 < 60:
+                        return (p0 * 3600 + p1 * 60) * 1000
+                    return (p0 * 60 + p1) * 1000
+            except ValueError:
+                pass
+
+    div_defaults_mins = {
+        "men_open": 74,
+        "men_pro": 70,
+        "women_open": 80,
+        "women_pro": 75,
+        "mixed_doubles": 68,
+        "men_doubles": 65,
+        "women_doubles": 72,
+        "men_pro_doubles": 64,
+        "women_pro_doubles": 70,
+    }
+    return div_defaults_mins.get(division_key, 74) * 60 * 1000
+
+
+def _compute_rfid_and_projected_times(e, splits=None):
+    """
+    Populate 2-Mat RFID state (`OUT` on Port 1, `IN` on Port 2; 9 OUT + 8 IN = 17 crossings)
+    and live Projected Finish Time / Next-Gate ETA onto serialized entry dict `e`.
+    Works identically for RFID-timed, Judge-app-timed, and hybrid entries.
+    """
+    div_key = e.get("division") or "men_open"
+    e["rfid_epc"] = str(e.get("rfid_epc") or "").strip().upper()
+    e["partner_rfid_epc"] = str(e.get("partner_rfid_epc") or "").strip().upper()
+    e["rfid_flagged"] = bool(e.get("rfid_flagged"))
+    e["rfid_flag_reason"] = str(e.get("rfid_flag_reason") or "").strip()
+
+    completed_splits = int(e.get("completed_splits") or 0)
+    status = e.get("status") or "scheduled"
+    started_at_ms = e.get("started_at_ms")
+
+    # Derive expected/observed OUT (target 9) and IN (target 8) gate counts if not explicitly higher
+    # Crossing #1 = OUT #1 (start). Odd splits (1,3..15 = Runs) end at IN (#1..#8). Even splits (2,4..16 = Stations) end at OUT (#2..#9).
+    completed_runs = 0
+    completed_stations = 0
+    run_durations = []
+    station_durations = []
+    last_crossing_ms = int(started_at_ms) if started_at_ms else None
+
+    if splits:
+        for s in splits:
+            dur = s.get("duration_ms")
+            if dur is not None:
+                if s.get("split_type") == "run":
+                    completed_runs += 1
+                    run_durations.append(int(dur))
+                else:
+                    completed_stations += 1
+                    station_durations.append(int(dur))
+                if s.get("completed_at_ms"):
+                    last_crossing_ms = int(s["completed_at_ms"])
+                elif last_crossing_ms is not None:
+                    last_crossing_ms += int(dur)
+
+    stored_out = int(e.get("out_reads_count") or 0)
+    stored_in = int(e.get("in_reads_count") or 0)
+    if stored_out > 0 or stored_in > 0:
+        out_reads = stored_out
+        in_reads = stored_in
+    else:
+        derived_out = (1 if (started_at_ms or completed_splits > 0 or status in ("racing", "finished")) else 0) + completed_stations
+        derived_in = completed_runs
+        out_reads = derived_out
+        in_reads = derived_in
+    e["out_reads_count"] = min(9, out_reads)
+    e["in_reads_count"] = min(8, in_reads)
+    e["total_rfid_reads"] = e["out_reads_count"] + e["in_reads_count"]
+    e["rfid_completeness_label"] = f"{e['out_reads_count']}/9 OUT · {e['in_reads_count']}/8 IN"
+
+    # Determine next expected RFID gate:
+    # - Before start: Crossing #1 is OUT #1 (Port 1)
+    # - On Run (odd split_index 1,3..15): next crossing is IN (Port 2) entering station zone
+    # - On Station (even split_index 2,4..16): next crossing is OUT (Port 1) leaving station zone (or Finish on Split 16)
+    cur_split_idx = e.get("current_split_index") or 1
+    if status == "finished" or completed_splits >= 16:
+        e["next_expected_gate"] = "DONE"
+        e["next_expected_port"] = None
+        e["next_crossing_number"] = 17
+    elif status == "scheduled" and not started_at_ms and completed_splits == 0:
+        e["next_expected_gate"] = "OUT"
+        e["next_expected_port"] = 1
+        e["next_crossing_number"] = 1
+    else:
+        if cur_split_idx % 2 == 1:
+            e["next_expected_gate"] = "IN"
+            e["next_expected_port"] = 2
+        else:
+            e["next_expected_gate"] = "OUT"
+            e["next_expected_port"] = 1
+        e["next_crossing_number"] = min(17, completed_splits + 2)
+
+    # Target & Live Projected Finish Time
+    target_ms = _parse_target_finish_ms(e.get("expected_time"), e.get("hyrox_pb"), div_key)
+    e["target_total_ms"] = target_ms
+    e["target_total_formatted"] = format_ms(target_ms, include_hours=True)
+
+    base_run_ms = int(round((target_ms * 0.54) / 8.0))
+    base_station_ms = int(round((target_ms * 0.46) / 8.0))
+
+    if run_durations:
+        obs_run_avg = sum(run_durations) / len(run_durations)
+        w_run = min(1.0, 0.5 + 0.25 * len(run_durations))
+        est_run_ms = int(round(w_run * obs_run_avg + (1.0 - w_run) * base_run_ms))
+    else:
+        est_run_ms = base_run_ms
+
+    if station_durations:
+        obs_st_avg = sum(station_durations) / len(station_durations)
+        w_st = min(1.0, 0.5 + 0.25 * len(station_durations))
+        est_station_ms = int(round(w_st * obs_st_avg + (1.0 - w_st) * base_station_ms))
+    else:
+        est_station_ms = base_station_ms
+
+    rem_runs = max(0, 8 - completed_runs)
+    rem_stations = max(0, 8 - completed_stations)
+    done_ms = sum(run_durations) + sum(station_durations) + int(e.get("penalty_ms") or 0)
+
+    if status == "finished" and e.get("total_ms"):
+        projected_ms = int(e["total_ms"])
+    elif completed_splits > 0:
+        projected_ms = int(done_ms + rem_runs * est_run_ms + rem_stations * est_station_ms)
+    else:
+        projected_ms = int(target_ms)
+
+    e["projected_total_ms"] = projected_ms
+    e["projected_total_formatted"] = format_ms(projected_ms, include_hours=True)
+    delta_target = projected_ms - target_ms
+    e["projected_delta_vs_target_ms"] = delta_target
+    e["projected_delta_formatted"] = format_delta_ms(delta_target)
+
+    # Next gate ETA
+    if e["next_expected_gate"] == "DONE":
+        e["next_gate_split_est_ms"] = 0
+        e["next_gate_split_est_formatted"] = "00:00"
+        e["next_gate_eta_ms"] = e.get("finished_at_ms")
+    elif e["next_expected_gate"] == "IN":
+        e["next_gate_split_est_ms"] = est_run_ms
+        e["next_gate_split_est_formatted"] = format_ms(est_run_ms)
+        e["next_gate_eta_ms"] = (last_crossing_ms + est_run_ms) if last_crossing_ms else None
+    else:
+        # Next gate is OUT (either Race Start or end of current Station)
+        st_est = est_station_ms if (started_at_ms or completed_splits > 0) else 0
+        e["next_gate_split_est_ms"] = st_est
+        e["next_gate_split_est_formatted"] = format_ms(st_est) if st_est else "START"
+        e["next_gate_eta_ms"] = (last_crossing_ms + st_est) if (last_crossing_ms and st_est) else None
+
+
+
 # ── Serialization Helpers ───────────────────────────────────────────────────
 
 def serialize_entry(db, entry_row, include_splits=True, include_history=False):
@@ -1304,6 +1566,12 @@ def serialize_entry(db, entry_row, include_splits=True, include_history=False):
     e["division_short_label"] = div_info["short_label"]
     e["division_color"] = div_info["color"]
     e["is_doubles"] = div_info["is_doubles"]
+    prog_axes = decompose_division_progressive(div_key)
+    e["format_type"] = prog_axes["format_type"]
+    e["gender_type"] = prog_axes["gender_type"]
+    e["weight_tier"] = prog_axes["weight_tier"]
+    e["expected_time"] = (e.get("expected_time") or "").strip()
+    e["hyrox_pb"] = (e.get("hyrox_pb") or "").strip()
     e["weight_profile"] = div_info.get("weight_profile", "men_open")
     e["weight_summary"] = div_info.get("weight_summary", "")
     rig_info = get_equipment_rig_info(div_key)
@@ -1451,6 +1719,9 @@ def serialize_entry(db, entry_row, include_splits=True, include_history=False):
         else:
             e["run_pct"] = 50.0
             e["station_pct"] = 50.0
+        _compute_rfid_and_projected_times(e, splits=splits)
+    else:
+        _compute_rfid_and_projected_times(e, splits=None)
 
     if include_history:
         e["history"] = build_athlete_history(db, e)
@@ -1970,6 +2241,206 @@ def api_sim_test_control(event_id):
     })
 
 
+@hyrox_bp.route("/hyrox/signup")
+def hyrox_signup_page():
+    db = get_db()
+    ensure_hyrox_tables(db)
+    entry_id = request.args.get("entry", type=int) or request.args.get("entry_id", type=int)
+    event_id = get_active_event_id(db, request.args.get("event_id", type=int))
+    initial_entry = None
+    if entry_id:
+        erow = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+        if erow:
+            event_id = erow["event_id"]
+            initial_entry = serialize_entry(db, erow, include_splits=False, include_history=True)
+
+    ev = db.execute("SELECT * FROM hyrox_events WHERE id=?", (event_id,)).fetchone() if event_id else None
+    events = [dict(r) for r in db.execute("SELECT * FROM hyrox_events ORDER BY event_date DESC, id DESC").fetchall()]
+    entries = []
+    if event_id:
+        erows = db.execute("SELECT * FROM hyrox_entries WHERE event_id=? ORDER BY display_name ASC, id ASC", (event_id,)).fetchall()
+        entries = [serialize_entry(db, r, include_splits=False, include_history=False) for r in erows]
+
+    return render_template(
+        "hyrox_signup.html",
+        active_event_id=event_id,
+        event=dict(ev) if ev else {},
+        events=events,
+        entries=entries,
+        initial_entry=initial_entry,
+        divisions=HYROX_DIVISIONS,
+        age_categories=AGE_CATEGORIES,
+    )
+
+
+@hyrox_bp.route("/api/hyrox/signup/lookup", methods=["GET"])
+def api_hyrox_signup_lookup():
+    """
+    Look up an athlete who already booked in TeamUp (or exists in hyrox_athletes / hyrox_entries)
+    so Progressive Sign-Up already knows their Name, Email (if on file), Solo vs Partner format,
+    Age Category, and any previous CS Fitness Sim PB.
+    """
+    db = get_db()
+    ensure_hyrox_tables(db)
+    event_id = get_active_event_id(db, request.args.get("event_id", type=int))
+    entry_id = request.args.get("entry_id", type=int) or request.args.get("entry", type=int)
+    q = (request.args.get("q") or request.args.get("name") or request.args.get("email") or "").strip()
+
+    if entry_id:
+        erow = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+        if erow:
+            ser = serialize_entry(db, erow, include_splits=False, include_history=True)
+            pb_str = ser.get("hyrox_pb") or ""
+            if not pb_str and ser.get("history") and ser["history"].get("best_entry"):
+                pb_str = ser["history"]["best_entry"].get("total_formatted") or ""
+            return jsonify({
+                "found": True,
+                "source": "entry",
+                "entry": ser,
+                "has_teamup_email": bool(ser.get("email")),
+                "auto_pb": pb_str,
+            })
+
+    if q and event_id:
+        q_low = q.lower()
+        erow = db.execute(
+            "SELECT * FROM hyrox_entries WHERE event_id=? AND (LOWER(email)=? OR LOWER(display_name)=? OR LOWER(display_name) LIKE ?) ORDER BY id DESC LIMIT 1",
+            (event_id, q_low, q_low, f"%{q_low}%"),
+        ).fetchone()
+        if erow:
+            ser = serialize_entry(db, erow, include_splits=False, include_history=True)
+            pb_str = ser.get("hyrox_pb") or ""
+            if not pb_str and ser.get("history") and ser["history"].get("best_entry"):
+                pb_str = ser["history"]["best_entry"].get("total_formatted") or ""
+            return jsonify({
+                "found": True,
+                "source": "entry",
+                "entry": ser,
+                "has_teamup_email": bool(ser.get("email")),
+                "auto_pb": pb_str,
+            })
+
+    if q:
+        q_low = q.lower()
+        arow = db.execute(
+            "SELECT * FROM hyrox_athletes WHERE LOWER(email)=? OR LOWER(full_name)=? OR LOWER(full_name) LIKE ? ORDER BY id DESC LIMIT 1",
+            (q_low, q_low, f"%{q_low}%"),
+        ).fetchone()
+        if arow:
+            ad = dict(arow)
+            best_prev = db.execute(
+                "SELECT total_ms FROM hyrox_entries WHERE athlete_id=? AND status='finished' AND total_ms IS NOT NULL ORDER BY total_ms ASC LIMIT 1",
+                (ad["id"],),
+            ).fetchone()
+            pb_str = format_ms(best_prev["total_ms"], include_hours=True) if best_prev else ""
+            return jsonify({
+                "found": True,
+                "source": "athlete",
+                "athlete": ad,
+                "has_teamup_email": bool(ad.get("email")),
+                "auto_pb": pb_str,
+            })
+
+    return jsonify({"found": False})
+
+
+@hyrox_bp.route("/api/hyrox/signup", methods=["POST"])
+def api_hyrox_progressive_signup():
+    """
+    Save or update an athlete's Progressive Sign-Up details:
+      - Athlete 1 (already known from TeamUp or provided) + Email (if missing in TeamUp)
+      - Progressive 3-tap category:
+          * format_type: 'solo' | 'partner'
+          * gender_type: 'male' | 'female' | 'mixed'
+          * weight_tier: 'open' | 'pro'
+      - Age Category (and optional DOB)
+      - Expected Finish Time and/or HYROX PB
+      - Partner Name & Partner Email (only when format_type == 'partner')
+    """
+    db = get_db()
+    ensure_hyrox_tables(db)
+    data = request.get_json(force=True) or {}
+    event_id = get_active_event_id(db, data.get("event_id"))
+    if not event_id:
+        return jsonify({"error": "No active HYROX event found"}), 404
+
+    entry_id = data.get("entry_id")
+    format_type = (data.get("format_type") or ("partner" if data.get("partner_name") or data.get("partner_first_name") else "solo")).strip().lower()
+    gender_type = (data.get("gender_type") or "male").strip().lower()
+    weight_tier = (data.get("weight_tier") or "open").strip().lower()
+
+    division = (
+        normalize_division(data["division"])
+        if data.get("division")
+        else resolve_progressive_division(format_type, gender_type, weight_tier)
+    )
+    is_partner = bool(HYROX_DIVISIONS.get(division, {}).get("is_doubles"))
+
+    expected_time = (data.get("expected_time") or "").strip()
+    hyrox_pb = (data.get("hyrox_pb") or data.get("pb_time") or "").strip()
+    age_category = normalize_age_category(data.get("dob") or data.get("age_category") or "30-34")
+
+    if entry_id:
+        existing_row = db.execute("SELECT * FROM hyrox_entries WHERE id=? AND event_id=?", (int(entry_id), int(event_id))).fetchone()
+        if existing_row:
+            patch = {
+                "division": division,
+                "format_type": format_type,
+                "gender_type": gender_type,
+                "weight_tier": weight_tier,
+                "age_category": age_category,
+                "expected_time": expected_time,
+                "hyrox_pb": hyrox_pb,
+            }
+            for k in (
+                "first_name", "last_name", "display_name", "email", "dob",
+                "partner_first_name", "partner_last_name", "partner_name", "partner_email", "partner_dob",
+                "volunteer_name", "notes",
+            ):
+                if k in data and data.get(k) is not None and str(data.get(k)).strip() != "":
+                    patch[k] = data.get(k)
+            if not is_partner:
+                patch["partner_name"] = ""
+                patch["partner_first_name"] = ""
+                patch["partner_last_name"] = ""
+                patch["partner_email"] = ""
+                patch["partner_dob"] = ""
+            _apply_entry_patch(db, existing_row, patch)
+            db.commit()
+            updated_row = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (int(entry_id),)).fetchone()
+            return jsonify({
+                "ok": True,
+                "mode": "updated",
+                "entry": serialize_entry(db, updated_row, include_splits=False, include_history=True),
+            })
+
+    payload = dict(data)
+    payload["division"] = division
+    payload["format_type"] = format_type
+    payload["gender_type"] = gender_type
+    payload["weight_tier"] = weight_tier
+    payload["age_category"] = age_category
+    payload["expected_time"] = expected_time
+    payload["hyrox_pb"] = hyrox_pb
+    if not is_partner:
+        payload["partner_name"] = ""
+        payload["partner_first_name"] = ""
+        payload["partner_last_name"] = ""
+        payload["partner_email"] = ""
+        payload["partner_dob"] = ""
+
+    new_id, err = _create_entry_record(db, event_id, payload, upsert=True)
+    if err:
+        return jsonify({"error": err}), 400
+    db.commit()
+    created_row = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (int(new_id),)).fetchone()
+    return jsonify({
+        "ok": True,
+        "mode": "created",
+        "entry": serialize_entry(db, created_row, include_splits=False, include_history=True),
+    }), 201
+
+
 @hyrox_bp.route("/hyrox/judge")
 def hyrox_judge_page():
     db = get_db()
@@ -2324,6 +2795,49 @@ def api_create_or_generate_heats(event_id):
     return jsonify([dict(h) for h in heats]), 201
 
 
+@hyrox_bp.route("/api/hyrox/events/<int:event_id>/open-slots", methods=["POST"])
+def api_create_open_slots(event_id):
+    db = get_db()
+    ensure_hyrox_tables(db)
+    event = db.execute("SELECT * FROM hyrox_events WHERE id=?", (event_id,)).fetchone()
+    if not event:
+        return jsonify({"error": "Event not found"}), 404
+    data = request.get_json(silent=True) or {}
+    try:
+        interval = int(data.get("interval_mins", 5))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Slot interval must be between 1 and 60 minutes."}), 400
+    if interval < 1 or interval > 60:
+        return jsonify({"error": "Slot interval must be between 1 and 60 minutes."}), 400
+
+    next_number = db.execute(
+        "SELECT COALESCE(MAX(heat_number), 0) FROM hyrox_heats WHERE event_id=?", (event_id,)
+    ).fetchone()[0] + 1
+    created = 0
+    for day in range(1, min(int(event["num_days"] or 1), 2) + 1):
+        slot_date = event["event_date"] if day == 1 else event["end_date"]
+        existing = {
+            row["start_time"] for row in db.execute(
+                "SELECT start_time FROM hyrox_heats WHERE event_id=? AND COALESCE(day_number, 1)=?",
+                (event_id, day),
+            )
+        }
+        for minutes in range(8 * 60, 16 * 60 + 1, interval):
+            slot_time = _mins_to_hm(minutes)
+            if slot_time in existing:
+                continue
+            db.execute(
+                "INSERT INTO hyrox_heats (event_id, heat_number, day_number, slot_date, division_block, "
+                "transition_buffer_mins, name, start_time, max_lanes, status) "
+                "VALUES (?, ?, ?, ?, '', 0, ?, ?, 2, 'scheduled')",
+                (event_id, next_number, day, slot_date, f"Day {day} · {slot_time}", slot_time),
+            )
+            next_number += 1
+            created += 1
+    db.commit()
+    return jsonify({"created_count": created}), 201
+
+
 @hyrox_bp.route("/api/hyrox/heats/<int:heat_id>", methods=["PUT", "DELETE"])
 def api_modify_heat(heat_id):
     db = get_db()
@@ -2421,6 +2935,7 @@ def api_event_state(event_id):
         "signup_groups": build_signup_groups_summary(entries),
         "divisions": HYROX_DIVISIONS,
         "equipment_rigs": HYROX_EQUIPMENT_RIGS,
+        "judging_briefing": dict(ev).get("notes") or CS_HYROX_JUDGING_BRIEFING,
         "age_categories": AGE_CATEGORIES,
         "splits_template": HYROX_SPLITS_TEMPLATE,
     })
@@ -2492,6 +3007,15 @@ def _create_entry_record(db, event_id, payload, upsert=False):
     partner_age_cat = normalize_age_category(partner_dob or payload.get("partner_age_category") or age_cat)
 
     raw_div = (payload.get("division") or "").strip()
+    fmt_type = (payload.get("format_type") or payload.get("solo_or_partner") or "").strip()
+    gen_type = (payload.get("gender_type") or payload.get("gender") or "").strip()
+    wgt_tier = (payload.get("weight_tier") or payload.get("open_or_pro") or "").strip()
+    if not raw_div and (fmt_type or gen_type or wgt_tier):
+        raw_div = resolve_progressive_division(
+            fmt_type or ("partner" if partner_name else "solo"),
+            gen_type or "male",
+            wgt_tier or "open",
+        )
     grp_hint = (payload.get("signup_group") or "").strip()
     if not raw_div and grp_hint in HYROX_SIGNUP_GROUPS:
         raw_div = HYROX_SIGNUP_GROUPS[grp_hint]["default_division"]
@@ -2506,6 +3030,10 @@ def _create_entry_record(db, event_id, payload, upsert=False):
         if division in solo_to_doubles:
             division = solo_to_doubles[division]
 
+    expected_time = (payload.get("expected_time") or "").strip()
+    hyrox_pb = (payload.get("hyrox_pb") or payload.get("pb_time") or "").strip()
+    rfid_epc = str(payload.get("rfid_epc") or payload.get("epc") or "").strip().upper()
+    partner_rfid_epc = str(payload.get("partner_rfid_epc") or payload.get("partner_epc") or "").strip().upper()
     volunteer_name = (payload.get("volunteer_name") or payload.get("volunteer") or "").strip()
     notes = (payload.get("notes") or "").strip()
 
@@ -2613,13 +3141,17 @@ def _create_entry_record(db, event_id, payload, upsert=False):
             new_dob = dob or ex_d.get("dob") or ""
             new_pdob = partner_dob or ex_d.get("partner_dob") or ""
             new_pemail = partner_email or ex_d.get("partner_email") or ""
+            new_exp_time = expected_time or ex_d.get("expected_time") or ""
+            new_pb = hyrox_pb or ex_d.get("hyrox_pb") or ""
+            new_rfid = rfid_epc or ex_d.get("rfid_epc") or ""
+            new_prfid = partner_rfid_epc or ex_d.get("partner_rfid_epc") or ""
             new_vol = ex_d["volunteer_name"] or volunteer_name
             new_notes = notes if (payload.get("replace_notes") and notes) else (ex_d["notes"] or notes)
             db.execute(
                 "UPDATE hyrox_entries SET heat_id=?, athlete_id=?, partner_athlete_id=?, display_name=?, "
                 "first_name=?, last_name=?, dob=?, partner_name=?, partner_first_name=?, partner_last_name=?, "
-                "partner_dob=?, partner_email=?, email=?, division=?, age_category=?, volunteer_name=?, notes=?, "
-                "updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                "partner_dob=?, partner_email=?, email=?, division=?, age_category=?, expected_time=?, hyrox_pb=?, "
+                "rfid_epc=?, partner_rfid_epc=?, volunteer_name=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
                 (
                     new_heat_id,
                     athlete_id,
@@ -2636,6 +3168,10 @@ def _create_entry_record(db, event_id, payload, upsert=False):
                     email or ex_d["email"],
                     new_div,
                     new_age,
+                    new_exp_time,
+                    new_pb,
+                    new_rfid,
+                    new_prfid,
                     new_vol,
                     new_notes,
                     ex_d["id"],
@@ -2654,8 +3190,8 @@ def _create_entry_record(db, event_id, payload, upsert=False):
     cur = db.execute(
         "INSERT INTO hyrox_entries (event_id, heat_id, athlete_id, partner_athlete_id, display_name, first_name, last_name, dob, "
         "partner_name, partner_first_name, partner_last_name, partner_dob, partner_email, email, bib_number, division, age_category, "
-        "volunteer_name, judge_pin, status, notes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)",
+        "expected_time, hyrox_pb, rfid_epc, partner_rfid_epc, volunteer_name, judge_pin, status, notes) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)",
         (
             event_id,
             heat_id,
@@ -2674,6 +3210,10 @@ def _create_entry_record(db, event_id, payload, upsert=False):
             bib_number,
             division,
             age_cat,
+            expected_time,
+            hyrox_pb,
+            rfid_epc,
+            partner_rfid_epc,
             volunteer_name,
             judge_pin,
             notes,
@@ -2883,6 +3423,8 @@ def _auto_map_csv_row(raw_row, custom_map=None):
         "partner_last_name": partner_last_name,
         "partner_dob": _pick("partner_dob", ["partner_dob", "partner_date_of_birth", "partner_birth_date", "partner_birthday", "teammate_dob", "athlete_2_dob"]),
         "partner_email": _pick("partner_email", ["partner_email", "teammate_email", "athlete_2_email"]),
+        "expected_time": _pick("expected_time", ["expected_time", "what_time_do_you_expect_to_finish_in", "estimated_time", "target_time", "expected_finish_time"]),
+        "hyrox_pb": _pick("hyrox_pb", ["hyrox_pb", "pb", "pb_time", "recent_time", "most_recent_time", "if_competed_in_hyrox_please_let_us_know_your_most_recent_time"]),
         "heat_time": _normalize_heat_time_str(_pick("heat_time", [
             "heat_time", "wave_time", "start_time", "heat", "wave", "time_slot",
             "session_time", "event_time", "starts", "starts_at", "local_starts_at", "time",
@@ -2949,7 +3491,18 @@ def api_import_csv(event_id):
 def _apply_entry_patch(db, row, data):
     r_d = dict(row)
     entry_id = r_d["id"]
-    new_division = normalize_division(data.get("division", r_d["division"]))
+    if "division" in data and data.get("division"):
+        new_division = normalize_division(data.get("division"))
+    elif any(k in data for k in ("format_type", "gender_type", "weight_tier")):
+        cur_axes = decompose_division_progressive(r_d["division"])
+        new_division = resolve_progressive_division(
+            data.get("format_type", cur_axes["format_type"]),
+            data.get("gender_type", cur_axes["gender_type"]),
+            data.get("weight_tier", cur_axes["weight_tier"]),
+            fallback=r_d["division"],
+        )
+    else:
+        new_division = normalize_division(r_d["division"])
     is_doubles_div = bool(HYROX_DIVISIONS.get(new_division, {}).get("is_doubles"))
 
     # Athlete 1 first_name, last_name, display_name, dob
@@ -3003,6 +3556,22 @@ def _apply_entry_patch(db, row, data):
     partner_age_cat = normalize_age_category(new_partner_dob or new_age_cat)
     new_email = (data.get("email", r_d["email"]) or "").strip().lower()
     new_bib = str(data.get("bib_number", r_d["bib_number"]) or "").strip() or r_d["bib_number"]
+    new_expected_time = (data.get("expected_time", r_d.get("expected_time") or "") or "").strip()
+    new_hyrox_pb = (data.get("hyrox_pb", r_d.get("hyrox_pb") or "") or "").strip()
+    new_rfid_epc = str(data.get("rfid_epc", r_d.get("rfid_epc") or "") or "").strip().upper()
+    new_partner_rfid_epc = (
+        str(data.get("partner_rfid_epc", r_d.get("partner_rfid_epc") or "") or "").strip().upper()
+        if new_partner_name
+        else ""
+    )
+    new_rfid_flagged = (
+        1 if bool(data.get("rfid_flagged")) else 0
+    ) if "rfid_flagged" in data else int(r_d.get("rfid_flagged") or 0)
+    new_rfid_flag_reason = (
+        str(data.get("rfid_flag_reason") or "").strip()
+        if "rfid_flag_reason" in data
+        else ("" if ("rfid_flagged" in data and not new_rfid_flagged) else str(r_d.get("rfid_flag_reason") or ""))
+    )
     new_volunteer = (data.get("volunteer_name", r_d["volunteer_name"]) or "").strip()
     new_pin = str(data.get("judge_pin", r_d["judge_pin"]) or "").strip()
     new_status = (data.get("status", r_d["status"]) or "scheduled").strip()
@@ -3087,8 +3656,9 @@ def _apply_entry_patch(db, row, data):
     db.execute(
         "UPDATE hyrox_entries SET heat_id=?, athlete_id=?, partner_athlete_id=?, display_name=?, first_name=?, last_name=?, dob=?, "
         "partner_name=?, partner_first_name=?, partner_last_name=?, partner_dob=?, partner_email=?, "
-        "email=?, bib_number=?, division=?, age_category=?, volunteer_name=?, judge_pin=?, status=?, "
-        "penalty_ms=?, wall_ball_reps=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "email=?, bib_number=?, division=?, age_category=?, expected_time=?, hyrox_pb=?, "
+        "rfid_epc=?, partner_rfid_epc=?, rfid_flagged=?, rfid_flag_reason=?, "
+        "volunteer_name=?, judge_pin=?, status=?, penalty_ms=?, wall_ball_reps=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         (
             new_heat_id,
             new_athlete_id,
@@ -3106,6 +3676,12 @@ def _apply_entry_patch(db, row, data):
             new_bib,
             new_division,
             new_age_cat,
+            new_expected_time,
+            new_hyrox_pb,
+            new_rfid_epc,
+            new_partner_rfid_epc,
+            new_rfid_flagged,
+            new_rfid_flag_reason,
             new_volunteer,
             new_pin,
             new_status,
@@ -3538,10 +4114,12 @@ def api_reset_entry_timer(entry_id):
             "UPDATE hyrox_splits SET duration_ms=NULL, completed_at_ms=NULL, edited_by='', notes='' WHERE entry_id=?",
             (entry_id,)
         )
+        db.execute("DELETE FROM hyrox_rfid_reads WHERE entry_id=?", (entry_id,))
         db.execute(
             "UPDATE hyrox_entries SET status='scheduled', started_at_ms=NULL, finished_at_ms=NULL, "
             "total_ms=NULL, run_total_ms=NULL, station_total_ms=NULL, penalty_ms=0, wall_ball_reps=0, "
-            "wall_ball_unbroken=0, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "wall_ball_unbroken=0, rfid_flagged=0, rfid_flag_reason='', out_reads_count=0, in_reads_count=0, "
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (entry_id,)
         )
     db.commit()
@@ -3883,10 +4461,571 @@ class TeamUpClient:
 
     def get_customer_field_values(self, customer_id=None):
         """Call GET /api/v2/customer_field_values to inspect custom fields (DOB, division, partner)."""
-        params = {"page_size": 100}
+        params = {"page_size": 100, "expand": "field,customer"}
         if customer_id:
             params["customer"] = int(customer_id)
         return self.fetch_all_pages("/customer_field_values", params=params, max_pages=3)
+
+    def list_offering_types(self):
+        """Call GET /api/v2/offering_types to discover Solo & Doubles class offering types."""
+        return self.fetch_all_pages("/offering_types", params={"page_size": 100}, max_pages=5)
+
+    def list_customer_forms(self):
+        """Call GET /api/v2/customer_forms to list all configured TeamUp customer sign-up forms."""
+        return self.fetch_all_pages("/customer_forms", params={"page_size": 100}, max_pages=5)
+
+    def create_customer_form(self, payload):
+        """Call POST /api/v2/customer_forms to create a new TeamUp customer sign-up form."""
+        return self.request("POST", "/customer_forms", json_body=payload)
+
+    def update_customer_form(self, form_id, payload, partial=True):
+        """Call PATCH or PUT /api/v2/customer_forms/{id} to update an existing TeamUp sign-up form."""
+        method = "PATCH" if partial else "PUT"
+        return self.request(method, f"/customer_forms/{int(form_id)}", json_body=payload)
+
+    def list_customer_fields(self):
+        """Call GET /api/v2/customer_fields to list all custom customer fields."""
+        return self.fetch_all_pages("/customer_fields", params={"page_size": 100}, max_pages=5)
+
+    def create_customer_field(self, payload):
+        """Call POST /api/v2/customer_fields to create a custom question/field."""
+        return self.request("POST", "/customer_fields", json_body=payload)
+
+    def update_customer_field(self, field_id, payload, partial=True):
+        """Call PATCH or PUT /api/v2/customer_fields/{id} to update an existing custom question/field."""
+        method = "PATCH" if partial else "PUT"
+        return self.request(method, f"/customer_fields/{int(field_id)}", json_body=payload)
+
+    def enrich_attendances_with_customer_fields(self, attendances):
+        """
+        Ensure each attendance's `customer` dictionary includes `field_values` from
+        TeamUp's `/customer_field_values` so Solo & Doubles sign-up form answers
+        (Male/Female/Mixed, Open/Pro, Age Category, Expected Time / PB, Partner Name/Email)
+        are mapped automatically during sync.
+        """
+        if not isinstance(attendances, list) or not attendances:
+            return attendances
+
+        # Map field_id -> field metadata if available
+        field_meta_by_id = {}
+        try:
+            for fld in (self.list_customer_fields() or []):
+                if isinstance(fld, dict) and fld.get("id") is not None:
+                    field_meta_by_id[int(fld["id"])] = fld
+        except Exception:
+            pass
+
+        customer_cache = {}
+        for att in attendances:
+            if not isinstance(att, dict):
+                continue
+            cust = att.get("customer") if isinstance(att.get("customer"), dict) else {}
+            if cust.get("field_values") or cust.get("custom_fields") or cust.get("fields"):
+                continue
+            cid = cust.get("id") or (att.get("customer") if isinstance(att.get("customer"), (int, str)) else None) or att.get("customer_id")
+            if not cid:
+                continue
+            try:
+                cid_int = int(cid)
+            except (TypeError, ValueError):
+                continue
+
+            if cid_int not in customer_cache:
+                try:
+                    fvals = self.get_customer_field_values(customer_id=cid_int) or []
+                    for fv in fvals:
+                        if isinstance(fv, dict) and isinstance(fv.get("field"), int) and fv["field"] in field_meta_by_id:
+                            fv["field"] = field_meta_by_id[fv["field"]]
+                    customer_cache[cid_int] = fvals
+                except Exception:
+                    customer_cache[cid_int] = []
+
+            if customer_cache.get(cid_int):
+                if not isinstance(att.get("customer"), dict):
+                    att["customer"] = {"id": cid_int}
+                att["customer"]["field_values"] = customer_cache[cid_int]
+        return attendances
+
+    def setup_solo_and_doubles_forms(
+        self,
+        update_existing=True,
+        solo_offering_type_id=None,
+        doubles_offering_type_id=None,
+    ):
+        """
+        Create or update the 2 separate HYROX Sign-Up Forms in TeamUp (`goteamup.com`):
+          1. `HYROX Simulation — Solo Sign-Up` (scoped to Offering Type `Hyrox simulation solo`, default 334692)
+             - Solo Category (`choice`): Male | Female
+             - Weight Division (`choice`): Open | Pro
+             - Age Category (`choice`): U24, 25-29, 30-34, 35-39, 40-44, 45-49, 50-54, 55-59, 60+
+             - Expected Finish Time or HYROX PB (`short_text`)
+          2. `HYROX Simulation — Doubles Sign-Up` (scoped to Offering Type `Hyrox simulation double`, default 334693)
+             - Doubles Category (`choice`): Male | Female | Mixed
+             - Weight Division (`choice`): Open | Pro
+             - Age Category (`choice`): U24 .. 60+
+             - Partner Full Name (`short_text`)
+             - Partner Email Address (`short_text`)
+             - Partner Age Category (`choice`): U24 .. 60+
+             - Expected Finish Time or HYROX PB (`short_text`)
+        """
+        # 1. Discover Solo & Doubles offering_type IDs if not explicitly supplied
+        offering_types = []
+        try:
+            offering_types = self.list_offering_types() or []
+        except Exception:
+            offering_types = []
+
+        for ot in offering_types:
+            if not isinstance(ot, dict) or ot.get("id") is None:
+                continue
+            ot_name = str(ot.get("name") or "").strip().lower()
+            if "hyrox" in ot_name or "sim" in ot_name:
+                if ("solo" in ot_name or "single" in ot_name) and not solo_offering_type_id:
+                    solo_offering_type_id = int(ot["id"])
+                elif ("double" in ot_name or "pair" in ot_name) and not doubles_offering_type_id:
+                    doubles_offering_type_id = int(ot["id"])
+
+        # Fallback to Provider 13050192's known HYROX Simulation offering_type IDs
+        if not solo_offering_type_id:
+            solo_offering_type_id = 334692
+        if not doubles_offering_type_id:
+            doubles_offering_type_id = 334693
+
+        existing_forms = [f for f in (self.list_customer_forms() or []) if isinstance(f, dict) and not f.get("is_archived")]
+        existing_fields = [f for f in (self.list_customer_fields() or []) if isinstance(f, dict) and not f.get("is_archived")]
+
+        # Identify any legacy HYROX fields and the form IDs they are attached to
+        legacy_hyrox_keywords = (
+            "hyrox",
+            "select category",
+            "full name/names if doubles",
+            "email address for all athletes",
+            "what time do you expect to finish",
+            "competed in hyrox",
+            "female open solo",
+            "male open solo",
+        )
+        legacy_hyrox_form_ids = set()
+        legacy_hyrox_field_ids = set()
+        for ef in existing_fields:
+            ef_text = (
+                f"{ef.get('label') or ''} {ef.get('name') or ''} {ef.get('full_text') or ''} "
+                + " ".join(str(c.get("value") or "") for c in (ef.get("choices") or []) if isinstance(c, dict))
+            ).lower()
+            if any(kw in ef_text for kw in legacy_hyrox_keywords):
+                if ef.get("id") is not None:
+                    legacy_hyrox_field_ids.add(int(ef["id"]))
+                for fid in (ef.get("forms") or []):
+                    fid_val = fid.get("id") if isinstance(fid, dict) else fid
+                    if fid_val is not None and str(fid_val).isdigit():
+                        legacy_hyrox_form_ids.add(int(fid_val))
+
+        # 2. Match existing Solo form, Doubles form, or generic HYROX test form
+        solo_form = None
+        doubles_form = None
+        generic_hyrox_forms = []
+
+        for fm in existing_forms:
+            fm_id = int(fm["id"]) if fm.get("id") is not None and str(fm["id"]).isdigit() else None
+            fname_low = str(fm.get("name") or "").strip().lower()
+            ot_ids = [
+                (int(x["id"]) if isinstance(x, dict) and x.get("id") is not None else int(x))
+                for x in (fm.get("offering_types") or [])
+                if (isinstance(x, dict) and x.get("id") is not None) or isinstance(x, (int, str)) and str(x).isdigit()
+            ]
+            fm_field_ids = {
+                (int(x["id"]) if isinstance(x, dict) and x.get("id") is not None else int(x))
+                for x in (fm.get("fields") or [])
+                if (isinstance(x, dict) and x.get("id") is not None) or isinstance(x, (int, str)) and str(x).isdigit()
+            }
+            has_legacy_fields = (fm_id in legacy_hyrox_form_ids) or bool(fm_field_ids & legacy_hyrox_field_ids)
+
+            if "solo" in fname_low and ("hyrox" in fname_low or "sim" in fname_low):
+                solo_form = fm
+            elif ("double" in fname_low or "partner" in fname_low or "pair" in fname_low) and ("hyrox" in fname_low or "sim" in fname_low):
+                doubles_form = fm
+            elif solo_offering_type_id in ot_ids and doubles_offering_type_id not in ot_ids and not solo_form:
+                solo_form = fm
+            elif doubles_offering_type_id in ot_ids and solo_offering_type_id not in ot_ids and not doubles_form:
+                doubles_form = fm
+            elif (
+                "hyrox" in fname_low
+                or "sim" in fname_low
+                or solo_offering_type_id in ot_ids
+                or doubles_offering_type_id in ot_ids
+                or has_legacy_fields
+                or len(existing_forms) == 1
+            ):
+                generic_hyrox_forms.append(fm)
+
+        # If the gym created 1 generic HYROX test form, repurpose/update it as the Solo form (or Doubles) when update_existing=True
+        if update_existing and generic_hyrox_forms:
+            if not solo_form:
+                solo_form = generic_hyrox_forms.pop(0)
+            if not doubles_form and generic_hyrox_forms:
+                doubles_form = generic_hyrox_forms.pop(0)
+
+        solo_form_payload = {
+            "name": "HYROX Simulation — Solo Sign-Up",
+            "order": 1,
+            "offering_types_applies_to": "only",
+            "offering_types": [int(solo_offering_type_id)],
+            "memberships_applies_to": "none",
+            "memberships": [],
+            "timing_mode": "before",
+            "offering_type_settings": [
+                {"offering_type": int(solo_offering_type_id), "timing": "before"},
+            ],
+        }
+        doubles_form_payload = {
+            "name": "HYROX Simulation — Doubles Sign-Up",
+            "order": 2,
+            "offering_types_applies_to": "only",
+            "offering_types": [int(doubles_offering_type_id)],
+            "memberships_applies_to": "none",
+            "memberships": [],
+            "timing_mode": "before",
+            "offering_type_settings": [
+                {"offering_type": int(doubles_offering_type_id), "timing": "before"},
+            ],
+        }
+
+        solo_action = "created"
+        if solo_form and solo_form.get("id") and update_existing:
+            solo_form = self.update_customer_form(solo_form["id"], solo_form_payload, partial=True)
+            solo_action = "updated"
+        else:
+            solo_form = self.create_customer_form(solo_form_payload)
+
+        doubles_action = "created"
+        if doubles_form and doubles_form.get("id") and update_existing:
+            doubles_form = self.update_customer_form(doubles_form["id"], doubles_form_payload, partial=True)
+            doubles_action = "updated"
+        else:
+            doubles_form = self.create_customer_form(doubles_form_payload)
+
+        solo_form_id = int(solo_form["id"])
+        doubles_form_id = int(doubles_form["id"])
+
+        # Ensure no other legacy form remains attached to Solo or Doubles offering types
+        for other_fm in existing_forms:
+            other_id = other_fm.get("id")
+            if other_id is None or int(other_id) in (solo_form_id, doubles_form_id):
+                continue
+            other_ot_ids = [
+                (int(x["id"]) if isinstance(x, dict) and x.get("id") is not None else int(x))
+                for x in (other_fm.get("offering_types") or [])
+                if (isinstance(x, dict) and x.get("id") is not None) or isinstance(x, (int, str)) and str(x).isdigit()
+            ]
+            if solo_offering_type_id in other_ot_ids or doubles_offering_type_id in other_ot_ids:
+                cleaned_ots = [oid for oid in other_ot_ids if oid not in (int(solo_offering_type_id), int(doubles_offering_type_id))]
+                try:
+                    self.update_customer_form(
+                        int(other_id),
+                        {
+                            "offering_types_applies_to": "only" if cleaned_ots else "none",
+                            "offering_types": cleaned_ots,
+                        },
+                        partial=True,
+                    )
+                except Exception:
+                    pass
+
+        age_choices = [{"value": ac, "order": idx + 1} for idx, ac in enumerate(AGE_CATEGORIES)]
+
+        # 3. Create or update the custom fields for Solo vs Doubles (repurposing legacy fields in-place when present)
+        field_specs = [
+            {
+                "key": "solo_category",
+                "label": "HYROX Solo Category",
+                "aliases": [
+                    "hyrox solo category",
+                    "solo category",
+                    "solo gender",
+                    "male / female",
+                    "select category",
+                ],
+                "full_text": "Which Solo category are you entering? (Male or Female)",
+                "type": "choice",
+                "choices": [
+                    {"value": "Male", "order": 1},
+                    {"value": "Female", "order": 2},
+                ],
+                "forms": [solo_form_id],
+                "is_required": True,
+            },
+            {
+                "key": "doubles_category",
+                "label": "HYROX Doubles Category",
+                "aliases": [
+                    "hyrox doubles category",
+                    "doubles category",
+                    "doubles gender",
+                    "male / female / mixed",
+                ],
+                "full_text": "Which Doubles category are you entering? (Male, Female, or Mixed)",
+                "type": "choice",
+                "choices": [
+                    {"value": "Male", "order": 1},
+                    {"value": "Female", "order": 2},
+                    {"value": "Mixed", "order": 3},
+                ],
+                "forms": [doubles_form_id],
+                "is_required": True,
+            },
+            {
+                "key": "weight_division",
+                "label": "HYROX Weight Division",
+                "aliases": [
+                    "hyrox weight division",
+                    "weight division",
+                    "open / pro",
+                    "open or pro",
+                    "weight category",
+                ],
+                "full_text": "Select your HYROX weight division (Open or Pro)",
+                "type": "choice",
+                "choices": [
+                    {"value": "Open", "order": 1},
+                    {"value": "Pro", "order": 2},
+                ],
+                "forms": [solo_form_id, doubles_form_id],
+                "is_required": True,
+            },
+            {
+                "key": "age_category",
+                "label": "HYROX Age Category",
+                "aliases": [
+                    "hyrox age category",
+                    "age category",
+                    "age group",
+                    "your age category",
+                ],
+                "full_text": "Select your HYROX Age Category",
+                "type": "choice",
+                "choices": age_choices,
+                "forms": [solo_form_id, doubles_form_id],
+                "is_required": True,
+            },
+            {
+                "key": "partner_name",
+                "label": "Partner Full Name",
+                "aliases": [
+                    "partner full name",
+                    "partner name",
+                    "doubles partner name",
+                    "partner",
+                    "full name/names if doubles",
+                ],
+                "full_text": "Your Doubles Partner's Full Name (First & Last Name)",
+                "type": "short_text",
+                "forms": [doubles_form_id],
+                "is_required": True,
+            },
+            {
+                "key": "partner_email",
+                "label": "Partner Email Address",
+                "aliases": [
+                    "partner email address",
+                    "partner email",
+                    "doubles partner email",
+                    "please provide email address for all athletes",
+                    "email address for all athletes",
+                ],
+                "full_text": "Your Doubles Partner's Email Address",
+                "type": "short_text",
+                "forms": [doubles_form_id],
+                "is_required": False,
+            },
+            {
+                "key": "partner_age_category",
+                "label": "Partner Age Category",
+                "aliases": ["partner age category", "partner age group"],
+                "full_text": "Select your Doubles Partner's HYROX Age Category",
+                "type": "choice",
+                "choices": age_choices,
+                "forms": [doubles_form_id],
+                "is_required": False,
+            },
+            {
+                "key": "expected_time_or_pb",
+                "label": "Expected Finish Time or HYROX PB",
+                "aliases": [
+                    "expected finish time or hyrox pb",
+                    "expected finish time",
+                    "expected time",
+                    "hyrox pb",
+                    "expected time / hyrox pb",
+                    "what time do you expect to finish in",
+                    "what time do you expect to finish",
+                    "if competed in hyrox please let us know your most recent time",
+                ],
+                "full_text": "Expected finish time or HYROX Personal Best (e.g. 1:18:00) for wave seeding",
+                "type": "short_text",
+                "forms": [solo_form_id, doubles_form_id],
+                "is_required": False,
+            },
+        ]
+
+        fields_by_key = {}
+        field_results = []
+        used_field_ids = set()
+
+        for spec in field_specs:
+            matched_fld = None
+            target_aliases = set(a.lower().rstrip("*").strip() for a in ([spec["label"]] + spec.get("aliases", [])))
+            for ef in existing_fields:
+                ef_id = int(ef["id"]) if ef.get("id") is not None and str(ef["id"]).isdigit() else None
+                if ef_id in used_field_ids or ef.get("is_mutable", True) is False:
+                    continue
+                ef_label = str(ef.get("label") or ef.get("name") or "").strip().lower().rstrip("*").strip()
+                ef_full = str(ef.get("full_text") or "").strip().lower().rstrip("*").strip()
+                if (ef_label in target_aliases or ef_full in target_aliases) and ef.get("type") == spec["type"]:
+                    matched_fld = ef
+                    break
+
+            fld_payload = {
+                "label": spec["label"],
+                "full_text": spec["full_text"],
+                "type": spec["type"],
+                "forms": spec["forms"],
+                "is_required": spec["is_required"],
+                "is_visible_to_all_staff": True,
+                "show_on_customer_profile": True,
+                "show_on_new_customer_form": False,
+            }
+            if spec.get("choices"):
+                fld_payload["choices"] = [
+                    {"value": c_spec["value"], "order": c_spec["order"]}
+                    for c_spec in spec["choices"]
+                ]
+
+            if matched_fld and matched_fld.get("id") and update_existing:
+                saved_fld = self.update_customer_field(matched_fld["id"], fld_payload, partial=True)
+                f_action = "updated"
+            else:
+                saved_fld = self.create_customer_field(fld_payload)
+                f_action = "created"
+
+            fid = int(saved_fld["id"])
+            used_field_ids.add(fid)
+            fields_by_key[spec["key"]] = fid
+            field_results.append({
+                "key": spec["key"],
+                "id": fid,
+                "label": spec["label"],
+                "type": spec["type"],
+                "action": f_action,
+                "forms": spec["forms"],
+            })
+
+        # Detach any leftover legacy fields from Solo & Doubles forms so old questions no longer appear
+        detached_legacy_field_ids = []
+        for ef in existing_fields:
+            ef_id = int(ef["id"]) if ef.get("id") is not None and str(ef["id"]).isdigit() else None
+            if not ef_id or ef_id in used_field_ids or ef.get("is_mutable", True) is False:
+                continue
+            ef_forms = [
+                (int(x["id"]) if isinstance(x, dict) and x.get("id") is not None else int(x))
+                for x in (ef.get("forms") or [])
+                if (isinstance(x, dict) and x.get("id") is not None) or isinstance(x, (int, str)) and str(x).isdigit()
+            ]
+            if solo_form_id in ef_forms or doubles_form_id in ef_forms or ef_id in legacy_hyrox_field_ids:
+                remaining_forms = [f_id for f_id in ef_forms if f_id not in (solo_form_id, doubles_form_id)]
+                try:
+                    self.update_customer_field(
+                        ef_id,
+                        {
+                            "forms": remaining_forms,
+                            "is_required": False,
+                            "show_on_customer_profile": False,
+                        },
+                        partial=True,
+                    )
+                    detached_legacy_field_ids.append(ef_id)
+                except Exception:
+                    pass
+
+        # 4. Explicitly set ordered `fields` list on both Solo and Doubles forms
+        solo_field_ids = [
+            fields_by_key["solo_category"],
+            fields_by_key["weight_division"],
+            fields_by_key["age_category"],
+            fields_by_key["expected_time_or_pb"],
+        ]
+        doubles_field_ids = [
+            fields_by_key["doubles_category"],
+            fields_by_key["weight_division"],
+            fields_by_key["age_category"],
+            fields_by_key["partner_name"],
+            fields_by_key["partner_email"],
+            fields_by_key["partner_age_category"],
+            fields_by_key["expected_time_or_pb"],
+        ]
+
+        solo_form = self.update_customer_form(solo_form_id, {"fields": solo_field_ids}, partial=True)
+        doubles_form = self.update_customer_form(doubles_form_id, {"fields": doubles_field_ids}, partial=True)
+
+        return {
+            "ok": True,
+            "solo_form": {
+                "id": solo_form_id,
+                "name": solo_form.get("name") or solo_form_payload["name"],
+                "action": solo_action,
+                "offering_type_id": int(solo_offering_type_id),
+                "field_ids": solo_field_ids,
+                "fields": ["HYROX Solo Category (Male / Female)", "HYROX Weight Division (Open / Pro)", "HYROX Age Category", "Expected Finish Time or HYROX PB"],
+            },
+            "doubles_form": {
+                "id": doubles_form_id,
+                "name": doubles_form.get("name") or doubles_form_payload["name"],
+                "action": doubles_action,
+                "offering_type_id": int(doubles_offering_type_id),
+                "field_ids": doubles_field_ids,
+                "fields": [
+                    "HYROX Doubles Category (Male / Female / Mixed)",
+                    "HYROX Weight Division (Open / Pro)",
+                    "HYROX Age Category",
+                    "Partner Full Name",
+                    "Partner Email Address",
+                    "Partner Age Category",
+                    "Expected Finish Time or HYROX PB",
+                ],
+            },
+            "fields": field_results,
+            "detached_legacy_field_ids": detached_legacy_field_ids,
+        }
+
+
+TEAMUP_SOLO_DOUBLES_FORMS_SPEC = {
+    "solo_form": {
+        "name": "HYROX Simulation — Solo Sign-Up",
+        "offering_type_id": 334692,
+        "offering_type_name": "Hyrox simulation solo",
+        "known_from_teamup": ["Athlete First Name", "Athlete Last Name", "Athlete Email (if on TeamUp profile)"],
+        "fields": [
+            {"key": "solo_category", "label": "HYROX Solo Category", "type": "choice", "choices": ["Male", "Female"], "required": True},
+            {"key": "weight_division", "label": "HYROX Weight Division", "type": "choice", "choices": ["Open", "Pro"], "required": True},
+            {"key": "age_category", "label": "HYROX Age Category", "type": "choice", "choices": AGE_CATEGORIES, "required": True},
+            {"key": "expected_time_or_pb", "label": "Expected Finish Time or HYROX PB", "type": "short_text", "required": False},
+        ],
+    },
+    "doubles_form": {
+        "name": "HYROX Simulation — Doubles Sign-Up",
+        "offering_type_id": 334693,
+        "offering_type_name": "Hyrox simulation double",
+        "known_from_teamup": ["Athlete 1 First Name", "Athlete 1 Last Name", "Athlete 1 Email (if on TeamUp profile)"],
+        "fields": [
+            {"key": "doubles_category", "label": "HYROX Doubles Category", "type": "choice", "choices": ["Male", "Female", "Mixed"], "required": True},
+            {"key": "weight_division", "label": "HYROX Weight Division", "type": "choice", "choices": ["Open", "Pro"], "required": True},
+            {"key": "age_category", "label": "HYROX Age Category", "type": "choice", "choices": AGE_CATEGORIES, "required": True},
+            {"key": "partner_name", "label": "Partner Full Name", "type": "short_text", "required": True},
+            {"key": "partner_email", "label": "Partner Email Address", "type": "short_text", "required": False},
+            {"key": "partner_age_category", "label": "Partner Age Category", "type": "choice", "choices": AGE_CATEGORIES, "required": False},
+            {"key": "expected_time_or_pb", "label": "Expected Finish Time or HYROX PB", "type": "short_text", "required": False},
+        ],
+    },
+}
 
 
 def map_teamup_attendance_to_entry(att_obj):
@@ -3931,21 +5070,65 @@ def map_teamup_attendance_to_entry(att_obj):
         or att_obj.get("custom_fields")
         or []
     )
+
+    def _extract_field_value(item_or_val):
+        if isinstance(item_or_val, dict):
+            # Could be a CustomerFieldValue object or a Choice object
+            if "choices" in item_or_val and isinstance(item_or_val["choices"], list) and item_or_val["choices"]:
+                vals = []
+                for c in item_or_val["choices"]:
+                    if isinstance(c, dict):
+                        vals.append(str(c.get("value") or c.get("label") or c.get("name") or "").strip())
+                    elif c is not None:
+                        vals.append(str(c).strip())
+                joined = ", ".join(v for v in vals if v)
+                if joined:
+                    return joined
+            if "choice" in item_or_val and isinstance(item_or_val["choice"], dict):
+                cval = item_or_val["choice"].get("value") or item_or_val["choice"].get("label") or ""
+                if cval:
+                    return str(cval).strip()
+            raw_v = item_or_val.get("value")
+            if isinstance(raw_v, dict):
+                return str(raw_v.get("value") or raw_v.get("label") or raw_v.get("name") or "").strip()
+            if isinstance(raw_v, list):
+                return ", ".join(
+                    str(x.get("value") if isinstance(x, dict) else x).strip()
+                    for x in raw_v
+                    if x is not None
+                )
+            if raw_v is not None and str(raw_v).strip() != "":
+                return str(raw_v).strip()
+            return str(item_or_val.get("display_value") or "").strip()
+        if isinstance(item_or_val, list):
+            return ", ".join(
+                str(x.get("value") if isinstance(x, dict) else x).strip()
+                for x in item_or_val
+                if x is not None
+            )
+        return str(item_or_val or "").strip()
+
     if isinstance(raw_fields, dict):
         for k, v in raw_fields.items():
-            custom_fields[re.sub(r"[^a-z0-9]+", "_", str(k).lower()).strip("_")] = str(v or "").strip()
+            custom_fields[re.sub(r"[^a-z0-9]+", "_", str(k).lower()).strip("_")] = _extract_field_value(v)
     elif isinstance(raw_fields, list):
         for item in raw_fields:
             if isinstance(item, dict):
-                fname = (
-                    item.get("name")
-                    or item.get("system_use")
-                    or (item.get("field", {}).get("name") if isinstance(item.get("field"), dict) else "")
-                    or (item.get("field", {}).get("system_use") if isinstance(item.get("field"), dict) else "")
-                )
-                fval = item.get("value") or item.get("display_value") or ""
-                if fname:
-                    custom_fields[re.sub(r"[^a-z0-9]+", "_", str(fname).lower()).strip("_")] = str(fval).strip()
+                fld_dict = item.get("field") if isinstance(item.get("field"), dict) else {}
+                candidate_names = [
+                    item.get("label"),
+                    item.get("name"),
+                    item.get("system_use"),
+                    fld_dict.get("label"),
+                    fld_dict.get("name"),
+                    fld_dict.get("system_use"),
+                ]
+                fval = _extract_field_value(item)
+                for cname in candidate_names:
+                    if cname:
+                        norm_k = re.sub(r"[^a-z0-9]+", "_", str(cname).lower()).strip("_")
+                        if norm_k and (norm_k not in custom_fields or fval):
+                            custom_fields[norm_k] = fval
 
     dob = (
         customer.get("date_of_birth")
@@ -3957,6 +5140,8 @@ def map_teamup_attendance_to_entry(att_obj):
     )
     age_cat_raw = (
         customer.get("age_category")
+        or custom_fields.get("hyrox_age_category")
+        or custom_fields.get("your_age_category")
         or custom_fields.get("age_category")
         or custom_fields.get("age_group")
         or dob
@@ -3982,7 +5167,9 @@ def map_teamup_attendance_to_entry(att_obj):
     ).strip()
     partner_name = (
         att_obj.get("partner_name")
+        or custom_fields.get("partner_full_name")
         or custom_fields.get("partner_name")
+        or custom_fields.get("doubles_partner_name")
         or custom_fields.get("partner")
         or custom_fields.get("doubles_partner")
         or custom_fields.get("teammate")
@@ -3999,14 +5186,70 @@ def map_teamup_attendance_to_entry(att_obj):
     ).strip()
     partner_email = (
         att_obj.get("partner_email")
+        or custom_fields.get("partner_email_address")
         or custom_fields.get("partner_email")
+        or custom_fields.get("doubles_partner_email")
         or custom_fields.get("teammate_email")
         or ""
     ).strip().lower()
+    partner_age_cat_raw = (
+        att_obj.get("partner_age_category")
+        or custom_fields.get("partner_age_category")
+        or custom_fields.get("partner_age_group")
+        or ""
+    ).strip()
+
+    expected_time = (
+        att_obj.get("expected_time")
+        or custom_fields.get("expected_finish_time_or_hyrox_pb")
+        or custom_fields.get("expected_finish_time")
+        or custom_fields.get("expected_time")
+        or custom_fields.get("target_time")
+        or custom_fields.get("estimated_time")
+        or ""
+    ).strip()
+    hyrox_pb = (
+        att_obj.get("hyrox_pb")
+        or custom_fields.get("hyrox_pb")
+        or custom_fields.get("personal_best")
+        or custom_fields.get("pb")
+        or (expected_time if "pb" in expected_time.lower() else "")
+        or ""
+    ).strip()
+
+    # Solo / Doubles progressive form fields from TeamUp:
+    # - Solo form: `HYROX Solo Category` (Male / Female) + `HYROX Weight Division` (Open / Pro)
+    # - Doubles form: `HYROX Doubles Category` (Male / Female / Mixed) + `HYROX Weight Division` (Open / Pro)
+    solo_cat_field = (
+        att_obj.get("solo_category")
+        or custom_fields.get("hyrox_solo_category")
+        or custom_fields.get("solo_category")
+        or custom_fields.get("solo_gender")
+        or ""
+    ).strip()
+    doubles_cat_field = (
+        att_obj.get("doubles_category")
+        or custom_fields.get("hyrox_doubles_category")
+        or custom_fields.get("doubles_category")
+        or custom_fields.get("doubles_gender")
+        or ""
+    ).strip()
+    weight_div_field = (
+        att_obj.get("weight_tier")
+        or att_obj.get("weight_division")
+        or custom_fields.get("hyrox_weight_division")
+        or custom_fields.get("weight_division")
+        or custom_fields.get("weight_category")
+        or custom_fields.get("open_pro")
+        or custom_fields.get("open_or_pro")
+        or ""
+    ).strip()
 
     # Gender fallback if event/offering name does not specify a HYROX division
     gender_raw = (
-        customer.get("gender")
+        solo_cat_field
+        or doubles_cat_field
+        or customer.get("gender")
         or customer.get("sex")
         or custom_fields.get("gender")
         or custom_fields.get("sex")
@@ -4082,6 +5325,11 @@ def map_teamup_attendance_to_entry(att_obj):
     has_explicit_division = True
     if explicit_div:
         div_resolved = normalize_division(explicit_div)
+    elif solo_cat_field or doubles_cat_field or weight_div_field:
+        prog_fmt = "partner" if (doubles_cat_field or is_doubles_event) else "solo"
+        prog_gen = doubles_cat_field or solo_cat_field or ("female" if is_female_gender else "male")
+        prog_wgt = weight_div_field or ("pro" if is_pro_event else "open")
+        div_resolved = resolve_progressive_division(prog_fmt, prog_gen, prog_wgt)
     elif booking_notes_str and any(k in booking_notes_str.lower() for k in div_keywords):
         div_resolved = normalize_division(booking_notes_str)
     elif is_sunday_event and not has_male_in_event:
@@ -4116,6 +5364,7 @@ def map_teamup_attendance_to_entry(att_obj):
     signup_group = division_to_signup_group_key(div_resolved)
     group_meta = HYROX_SIGNUP_GROUPS[signup_group]
     day_number = group_meta["day_number"]
+    prog_decomp = decompose_division_progressive(div_resolved)
 
     # Instructor / Volunteer fallback if event has instructors expanded
     volunteer = (att_obj.get("volunteer_name") or "").strip()
@@ -4133,6 +5382,8 @@ def map_teamup_attendance_to_entry(att_obj):
         notes_parts.append(f"TeamUp Attendance #{att_obj['id']}")
     if event_obj.get("id"):
         notes_parts.append(f"TeamUp Event #{event_obj['id']}")
+    if partner_age_cat_raw:
+        notes_parts.append(f"Partner Age: {normalize_age_category(partner_age_cat_raw)}")
     if att_obj.get("notes"):
         notes_parts.append(str(att_obj["notes"]).strip())
 
@@ -4152,11 +5403,17 @@ def map_teamup_attendance_to_entry(att_obj):
         "partner_last_name": pln,
         "partner_dob": partner_dob,
         "partner_email": partner_email,
+        "partner_age_category": normalize_age_category(partner_age_cat_raw) if partner_age_cat_raw else "",
         "email": email,
         "dob": str(dob).strip(),
         "age_category": normalize_age_category(age_cat_raw),
+        "expected_time": expected_time,
+        "hyrox_pb": hyrox_pb,
         "division": div_resolved,
         "division_label": HYROX_DIVISIONS.get(div_resolved, {}).get("label", div_resolved),
+        "format_type": prog_decomp["format_type"],
+        "gender_type": prog_decomp["gender_type"],
+        "weight_tier": prog_decomp["weight_tier"],
         "signup_group": signup_group,
         "signup_group_label": group_meta["label"],
         "day_number": day_number,
@@ -4794,6 +6051,102 @@ def api_teamup_remote_events():
         )
 
 
+@hyrox_bp.route("/api/hyrox/teamup/forms", methods=["GET"])
+def api_teamup_list_forms():
+    """
+    Inspect existing TeamUp customer forms, custom customer fields, and HYROX offering types,
+    plus return the recommended Solo & Doubles sign-up form specifications.
+    """
+    db = get_db()
+    cfg = get_teamup_config(db)
+    if not cfg["has_token"]:
+        return jsonify({
+            "ok": False,
+            "configured": False,
+            "error": "TeamUp API token not configured yet.",
+            "recommended_forms": TEAMUP_SOLO_DOUBLES_FORMS_SPEC,
+        }), 400
+
+    client = TeamUpClient(api_token=cfg["api_token"], provider_id=cfg["provider_id"], base_url=cfg["base_url"])
+    try:
+        forms = client.list_customer_forms()
+        fields = client.list_customer_fields()
+        offering_types = client.list_offering_types()
+        return jsonify({
+            "ok": True,
+            "configured": True,
+            "forms": forms,
+            "fields": fields,
+            "offering_types": offering_types,
+            "recommended_forms": TEAMUP_SOLO_DOUBLES_FORMS_SPEC,
+        })
+    except TeamUpAPIError as e:
+        return jsonify({
+            "ok": False,
+            "error": e.message,
+            "details": e.details,
+            "recommended_forms": TEAMUP_SOLO_DOUBLES_FORMS_SPEC,
+        }), (e.status_code if 400 <= e.status_code < 600 else 502)
+
+
+@hyrox_bp.route("/api/hyrox/teamup/forms/setup-solo-doubles", methods=["POST"])
+def api_teamup_setup_solo_doubles_forms():
+    """
+    Create or update the 2 separate TeamUp sign-up forms (and their custom fields):
+      1. HYROX Simulation — Solo Sign-Up (Male / Female + Open / Pro + Age Category + Expected Time / PB)
+      2. HYROX Simulation — Doubles Sign-Up (Male / Female / Mixed + Open / Pro + Age Category + Partner Name / Email / Age Category + Expected Time / PB)
+    Automatically updates existing forms and custom fields in TeamUp when present.
+    """
+    db = get_db()
+    ensure_hyrox_tables(db)
+    data = request.get_json(silent=True) or {}
+
+    inline_tok = (data.get("api_token") or "").strip()
+    if inline_tok and "••••" not in inline_tok:
+        save_teamup_setting(db, "teamup_api_token", inline_tok)
+    inline_prov = (data.get("provider_id") or "").strip()
+    if inline_prov:
+        save_teamup_setting(db, "teamup_provider_id", inline_prov)
+    if inline_tok or inline_prov:
+        db.commit()
+
+    cfg = get_teamup_config(db)
+    if not cfg["has_token"]:
+        return jsonify({
+            "ok": False,
+            "error": "TeamUp M2M API token is not configured. Save your token in the TeamUp API panel first.",
+        }), 400
+
+    client = TeamUpClient(api_token=cfg["api_token"], provider_id=cfg["provider_id"], base_url=cfg["base_url"])
+    try:
+        result = client.setup_solo_and_doubles_forms(
+            solo_offering_type_id=data.get("solo_offering_type_id"),
+            doubles_offering_type_id=data.get("doubles_offering_type_id"),
+            update_existing=bool(data.get("update_existing", True)),
+        )
+        return jsonify(result)
+    except TeamUpAPIError as e:
+        err_msg = e.message or ""
+        is_read_only = (
+            "read_only_token" in err_msg
+            or "read-only" in err_msg.lower()
+            or (isinstance(e.details, dict) and e.details.get("code") == "read_only_token")
+        )
+        if is_read_only:
+            err_msg = (
+                "TeamUp API token is Read-Only (syncing sign-ups works, but creating/updating forms via API "
+                "requires a Read/Write token from TeamUp Support or manual form setup in TeamUp → Settings → Customer Forms & Fields)."
+            )
+        return jsonify({
+            "ok": False,
+            "read_only_token": is_read_only,
+            "error": err_msg,
+            "status_code": e.status_code,
+            "details": e.details,
+            "recommended_forms": TEAMUP_SOLO_DOUBLES_FORMS_SPEC,
+        }), (e.status_code if 400 <= e.status_code < 600 else 502)
+
+
 def get_next_weekend_dates(ref_date=None):
     """Return (saturday_iso, sunday_iso) defaulting to Saturday 28th & Sunday 29th (2026-11-28 / 2026-11-29)."""
     if ref_date is None:
@@ -4878,6 +6231,8 @@ def _fetch_weekend_teamup_signups(client, sat_date, sun_date, query=None, event_
             status=status,
         )
         filtered_atts = [a for a in (atts or []) if _is_weekend_hyrox_sim_attendance(a)]
+        if filtered_atts and hasattr(client, "enrich_attendances_with_customer_fields"):
+            client.enrich_attendances_with_customer_fields(filtered_atts)
         if idx == 0:
             chosen_events = evs
             chosen_attendances = filtered_atts
@@ -4927,20 +6282,8 @@ def _assign_weekend_group_slot(db, event_id, mapped, interval_mins=5):
             (event_id, email, email, display_name.lower()),
         ).fetchone()
         if existing and existing["heat_id"]:
-            # If the Race Director manually added a partner, preserve their custom slot/division
-            if existing["partner_name"] and not mapped.get("partner_name"):
-                mapped["heat_id"] = existing["heat_id"]
-                return
-            # Check if existing heat is already on the right day & within this group's time window
-            cur_heat = db.execute("SELECT day_number, start_time FROM hyrox_heats WHERE id=?", (existing["heat_id"],)).fetchone()
-            if cur_heat:
-                cur_hm = _hm_to_mins(cur_heat["start_time"], -1)
-                if int(cur_heat["day_number"] or 1) == day_num and start_floor_mins <= cur_hm <= end_ceil_mins:
-                    mapped["heat_id"] = existing["heat_id"]
-                    return
-            # Otherwise, the entry was previously in the wrong group/day window — move it to this group's slot
-            mapped["force_heat_time"] = True
-            mapped["replace_notes"] = True
+            mapped["heat_id"] = existing["heat_id"]
+            return
 
     heats = db.execute(
         "SELECT h.*, (SELECT COUNT(*) FROM hyrox_entries e WHERE e.heat_id=h.id AND e.status != 'dns') as used_lanes "
@@ -5070,19 +6413,53 @@ def api_setup_weekend_event():
 
     sat_default, sun_default = get_next_weekend_dates()
     sat_date = (data.get("saturday_date") or data.get("event_date") or sat_default).strip()
-    sun_date = (data.get("sunday_date") or data.get("end_date") or sun_default).strip()
+    raw_sun_date = data.get("sunday_date") if "sunday_date" in data else data.get("end_date")
+    if raw_sun_date is not None and str(raw_sun_date).strip() == "":
+        sun_date = ""
+    else:
+        sun_date = (raw_sun_date or sun_default).strip()
+    num_days = 1 if (str(data.get("num_days") or "") == "1" or not sun_date) else 2
     interval_mins = max(int(data.get("interval_mins") or 5), 1)
     transition_buffer_mins = int(data.get("transition_buffer_mins") if data.get("transition_buffer_mins") is not None else 10)
 
+    day1_start = _normalize_heat_time_str(data.get("day1_start") or "")
+    day1_end = _normalize_heat_time_str(data.get("day1_end") or "")
+    day2_start = _normalize_heat_time_str(data.get("day2_start") or "")
+    day2_end = _normalize_heat_time_str(data.get("day2_end") or "")
+    has_custom_windows = bool((day1_start and day1_end) or (day2_start and day2_end))
+
     try:
         sat_dt = datetime.strptime(sat_date, "%Y-%m-%d")
-        sun_dt = datetime.strptime(sun_date, "%Y-%m-%d")
-        default_name = f"CS Performance HYROX Weekend — Sat {sat_dt.strftime('%d %b')} & Sun {sun_dt.strftime('%d %b %Y')}"
+        if num_days == 2 and sun_date:
+            sun_dt = datetime.strptime(sun_date, "%Y-%m-%d")
+            default_name = f"CS Performance HYROX Weekend — Sat {sat_dt.strftime('%d %b')} & Sun {sun_dt.strftime('%d %b %Y')}"
+        else:
+            default_name = f"CS Performance HYROX Sim — {sat_dt.strftime('%d %b %Y')}"
     except Exception:
-        default_name = f"CS Performance HYROX Weekend — {sat_date} & {sun_date}"
+        default_name = (
+            f"CS Performance HYROX Weekend — {sat_date} & {sun_date}"
+            if (num_days == 2 and sun_date)
+            else f"CS Performance HYROX Sim — {sat_date}"
+        )
 
     ev_name = (data.get("name") or default_name).strip()
     target_event_id = data.get("event_id")
+    eff_end_date = sun_date if (num_days == 2 and sun_date) else sat_date
+
+    if has_custom_windows:
+        d1_s = day1_start or "08:00"
+        d1_e = day1_end or "17:00"
+        d2_s = day2_start or "08:00"
+        d2_e = day2_end or "17:00"
+        ev_notes = (
+            f"Day 1 ({sat_date} {d1_s}–{d1_e})"
+            + (f" | Day 2 ({sun_date} {d2_s}–{d2_e})" if num_days == 2 and sun_date else "")
+        )
+    else:
+        ev_notes = (
+            "Saturday 14:00–17:00 (1. Male Solo · 2. Male Doubles / Mixed Doubles) | "
+            "Sunday 10:00–14:00 (3. Female Solo · 4. Female Doubles)"
+        )
 
     if target_event_id:
         ev_row = db.execute("SELECT * FROM hyrox_events WHERE id=?", (int(target_event_id),)).fetchone()
@@ -5090,35 +6467,35 @@ def api_setup_weekend_event():
             return jsonify({"error": "Event not found"}), 404
         event_id = ev_row["id"]
         db.execute(
-            "UPDATE hyrox_events SET name=?, event_date=?, end_date=?, num_days=2, wave_interval_mins=?, "
-            "lanes_per_wave=1, transition_buffer_mins=?, status='live' WHERE id=?",
-            (ev_name, sat_date, sun_date, interval_mins, transition_buffer_mins, event_id),
+            "UPDATE hyrox_events SET name=?, event_date=?, end_date=?, num_days=?, wave_interval_mins=?, "
+            "lanes_per_wave=1, transition_buffer_mins=?, notes=?, status='live' WHERE id=?",
+            (ev_name, sat_date, eff_end_date, num_days, interval_mins, transition_buffer_mins, ev_notes, event_id),
         )
     else:
         existing_ev = db.execute(
             "SELECT * FROM hyrox_events WHERE event_date=? AND end_date=? ORDER BY id DESC LIMIT 1",
-            (sat_date, sun_date),
+            (sat_date, eff_end_date),
         ).fetchone()
         if existing_ev and not data.get("force_new"):
             event_id = existing_ev["id"]
             db.execute(
                 "UPDATE hyrox_events SET name=?, wave_interval_mins=?, lanes_per_wave=1, "
-                "transition_buffer_mins=?, num_days=2, status='live' WHERE id=?",
-                (ev_name, interval_mins, transition_buffer_mins, event_id),
+                "transition_buffer_mins=?, num_days=?, notes=?, status='live' WHERE id=?",
+                (ev_name, interval_mins, transition_buffer_mins, num_days, ev_notes, event_id),
             )
         else:
             cur_ev = db.execute(
                 "INSERT INTO hyrox_events (name, event_date, end_date, num_days, venue, wave_interval_mins, "
                 "lanes_per_wave, transition_buffer_mins, status, notes) "
-                "VALUES (?, ?, ?, 2, 'CS Performance Studio', ?, 1, ?, 'live', ?)",
+                "VALUES (?, ?, ?, ?, 'CS Performance Studio', ?, 1, ?, 'live', ?)",
                 (
                     ev_name,
                     sat_date,
-                    sun_date,
+                    eff_end_date,
+                    num_days,
                     interval_mins,
                     transition_buffer_mins,
-                    "Saturday 14:00–17:00 (1. Male Solo · 2. Male Doubles / Mixed Doubles) | "
-                    "Sunday 10:00–14:00 (3. Female Solo · 4. Female Doubles)",
+                    ev_notes,
                 ),
             )
             event_id = cur_ev.lastrowid
@@ -5130,28 +6507,40 @@ def api_setup_weekend_event():
             (event_id, event_id),
         )
 
-    # Generate the 4 Weekend Blocks (Saturday 14:00-17:00 & Sunday 10:00-14:00)
-    # Saturday 14:00-15:20: 1. Male Solo (9 slots @ 10m = 14:00..15:20)
-    # Saturday 15:30-16:50: 2. Male Doubles / Mixed Doubles (9 slots @ 10m = 15:30..16:50)
-    # Sunday 10:00-11:50:   3. Female Solo (12 slots @ 10m = 10:00..11:50)
-    # Sunday 12:00-13:50:   4. Female Doubles (12 slots @ 10m = 12:00..13:50)
-    sat_solo_slots = int(data.get("male_solo_slots") or max(1, (90 // interval_mins)))
-    sat_doubles_slots = int(data.get("male_mixed_doubles_slots") or max(1, (90 // interval_mins)))
-    sun_solo_slots = int(data.get("female_solo_slots") or max(1, (120 // interval_mins)))
-    sun_doubles_slots = int(data.get("female_doubles_slots") or max(1, (120 // interval_mins)))
+    blocks_spec = []
+    if has_custom_windows:
+        # Build slots across the user-configured Day 1 (and optional Day 2) start..end windows
+        d1_s_mins = _hm_to_mins(day1_start or "08:00", 8 * 60)
+        d1_e_mins = max(d1_s_mins, _hm_to_mins(day1_end or "17:00", 17 * 60))
+        d1_total_slots = max(1, ((d1_e_mins - d1_s_mins) // interval_mins) + 1)
+        blocks_spec.append((1, sat_date, "", _mins_to_hm(d1_s_mins), d1_total_slots, 0))
+        if num_days == 2 and sun_date:
+            d2_s_mins = _hm_to_mins(day2_start or "08:00", 8 * 60)
+            d2_e_mins = max(d2_s_mins, _hm_to_mins(day2_end or "17:00", 17 * 60))
+            d2_total_slots = max(1, ((d2_e_mins - d2_s_mins) // interval_mins) + 1)
+            blocks_spec.append((2, sun_date, "", _mins_to_hm(d2_s_mins), d2_total_slots, 0))
+    else:
+        # Default 4 Weekend Blocks when no custom start/end window is specified
+        sat_solo_slots = int(data.get("male_solo_slots") or max(1, (90 // interval_mins)))
+        sat_doubles_slots = int(data.get("male_mixed_doubles_slots") or max(1, (90 // interval_mins)))
+        sun_solo_slots = int(data.get("female_solo_slots") or max(1, (120 // interval_mins)))
+        sun_doubles_slots = int(data.get("female_doubles_slots") or max(1, (120 // interval_mins)))
 
-    blocks_spec = [
-        (1, sat_date, "men_open", data.get("sat_solo_start") or "14:00", sat_solo_slots, transition_buffer_mins),
-        (1, sat_date, "men_doubles", data.get("sat_doubles_start") or "15:30", sat_doubles_slots, 0),
-        (2, sun_date, "women_open", data.get("sun_solo_start") or "10:00", sun_solo_slots, transition_buffer_mins),
-        (2, sun_date, "women_doubles", data.get("sun_doubles_start") or "12:00", sun_doubles_slots, 0),
-    ]
+        blocks_spec = [
+            (1, sat_date, "men_open", data.get("sat_solo_start") or "14:00", sat_solo_slots, transition_buffer_mins),
+            (1, sat_date, "men_doubles", data.get("sat_doubles_start") or "15:30", sat_doubles_slots, 0),
+        ]
+        if num_days == 2 and sun_date:
+            blocks_spec.extend([
+                (2, sun_date, "women_open", data.get("sun_solo_start") or "10:00", sun_solo_slots, transition_buffer_mins),
+                (2, sun_date, "women_doubles", data.get("sun_doubles_start") or "12:00", sun_doubles_slots, 0),
+            ])
 
     created_heat_ids = []
     for day_num, s_date, div_blk, st_time, count, buf in blocks_spec:
         start_mins = _hm_to_mins(st_time, 14 * 60 if day_num == 1 else 10 * 60)
         div_label = HYROX_DIVISIONS.get(div_blk, {}).get("label", "")
-        grp_label = HYROX_SIGNUP_GROUPS[division_to_signup_group_key(div_blk)]["short_label"]
+        grp_label = HYROX_SIGNUP_GROUPS[division_to_signup_group_key(div_blk)]["short_label"] if div_blk else "Open"
         for i in range(count):
             t_str = _mins_to_hm(start_mins + i * interval_mins)
             exists = db.execute(
@@ -5170,8 +6559,8 @@ def api_setup_weekend_event():
             cur_h = db.execute(
                 "INSERT INTO hyrox_heats (event_id, heat_number, day_number, slot_date, division_block, "
                 "transition_buffer_mins, name, start_time, max_lanes, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'scheduled')",
-                (event_id, h_num, day_num, s_date, div_blk, buf_after, h_name, t_str),
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled')",
+                (event_id, h_num, day_num, s_date, div_blk, buf_after, h_name, t_str, 2 if not div_blk else 1),
             )
             created_heat_ids.append(cur_h.lastrowid)
 
@@ -5285,6 +6674,8 @@ def api_sync_teamup_to_event(event_id):
                 starts_at_lte=starts_lte,
                 status=data.get("status", "registered"),
             )
+            if attendances and hasattr(client, "enrich_attendances_with_customer_fields"):
+                client.enrich_attendances_with_customer_fields(attendances)
         except TeamUpAPIError as e:
             return jsonify({"ok": False, "error": e.message, "details": e.details}), (
                 e.status_code if 400 <= e.status_code < 600 else 502
@@ -5347,6 +6738,7 @@ def api_sync_teamup_to_event(event_id):
         "skipped_count": skipped,
         "synced_entry_ids": synced_ids,
         "cancelled_entry_ids": cancelled_ids,
+        "entries": entries_final,
         "signup_groups": build_signup_groups_summary(entries_final),
     })
 
@@ -5488,4 +6880,793 @@ def api_teamup_webhook():
         "processed_count": len(processed_items),
         "processed": processed_items,
     }), 200
+
+
+CS_HYROX_JUDGING_BRIEFING = """Judging & Athlete Info
+• Athletes arrive 30 minutes before their start time
+• Register and pay at the warm-up area through the double doors on the left at Iron Works (Aesthetics room)
+• Leave bags in cars where possible
+• Bring water/gels and leave them with judge who will put aside for you
+
+Important:
+• Keep gym entrances and doors clear at all times
+• Be aware this area will be busy
+• This area is also an emergency exit
+
+Judges:
+• Collect your athlete from warm-up
+• Start them on time
+• Be familiar with setup, distances and movements
+• Phones required for stopwatch, lap and time counting
+If you’re new to judging, experienced judges will be around to help please ask if unsure.
+Help available over the weekend:
+@~Kennedie Campbell @~SherylF @~Jamie Stewart @Kris Anderson @Allen Gibson @~Scotty @~Natalia Beattie and Ewan
+
+Weather note:
+• If conditions are poor, spectators will need to support outdoors
+• All stations will be indoors except farmers carry however
+• Final decision will be made on the morning
+A video will be shared later showing parking and warm-up areas."""
+
+
+# (day_num, slot_date, start_time, bib_number, division, display_name, partner_name, volunteer_name)
+FEB_2026_SIM_ROSTER = [
+    # ── SATURDAY 7TH FEBRUARY: Solo Open Men (10:00 – 11:45, 5-min intervals) ──
+    (1, "2026-02-07", "10:00", "1", "men_open", "Mark Perry", "", "Sheryl"),
+    (1, "2026-02-07", "10:05", "2", "men_open", "Ross Martin", "", "Gayle"),
+    (1, "2026-02-07", "10:10", "3", "men_open", "David Anderson", "", "Abi"),
+    (1, "2026-02-07", "10:15", "4", "men_open", "Alan King", "", "Colin"),
+    (1, "2026-02-07", "10:20", "5", "men_open", "Allen Gibson", "", "Megan"),
+    (1, "2026-02-07", "10:25", "6", "men_open", "Si", "", "Jem"),
+    (1, "2026-02-07", "10:30", "7", "men_open", "Stuart Martin", "", "Eilidh Mc"),
+    (1, "2026-02-07", "10:35", "8", "men_open", "Garry Peebles", "", "Own Judge"),
+    (1, "2026-02-07", "10:40", "9", "men_open", "Kris Anderson", "", "Laura B"),
+    (1, "2026-02-07", "10:45", "10", "men_open", "Scott Macdonald", "", "Ewan"),
+    (1, "2026-02-07", "10:50", "11", "men_open", "Stephen Clydesdale", "", "Emma"),
+    (1, "2026-02-07", "10:55", "12", "men_open", "Stephen Hill", "", "Sara Jane"),
+    (1, "2026-02-07", "11:00", "13", "men_open", "Colin", "", "Jasmine"),
+    (1, "2026-02-07", "11:05", "14", "men_open", "Ryan Ferrie", "", "Sheryl"),
+    (1, "2026-02-07", "11:10", "15", "men_open", "Richard Furby", "", "Own Judge"),
+    (1, "2026-02-07", "11:15", "16", "men_open", "Stevie Williams", "", "Gayle"),
+    (1, "2026-02-07", "11:20", "17", "men_open", "Cammy", "", "Abi"),
+    (1, "2026-02-07", "11:25", "18", "men_open", "Ian Third", "", "Colin"),
+    (1, "2026-02-07", "11:30", "19", "men_open", "Declan Third", "", "Rachel"),
+    (1, "2026-02-07", "11:35", "20", "men_open", "John", "", "Connie"),
+    (1, "2026-02-07", "11:40", "21", "men_open", "McAndrew", "", "David B"),
+    (1, "2026-02-07", "11:45", "22", "men_open", "Alan Anderson", "", "Debbie"),
+    # ── SATURDAY 7TH FEBRUARY: Male Doubles (12:00 – 12:10) ──
+    (1, "2026-02-07", "12:00", "1", "men_doubles", "Adam F", "Aaron G", "Stuart"),
+    (1, "2026-02-07", "12:05", "2", "men_doubles", "Ross", "David", "Steven"),
+    (1, "2026-02-07", "12:10", "3", "men_doubles", "Gary", "Allan", "Jem"),
+    # ── SATURDAY 7TH FEBRUARY: Mixed Doubles (12:20 – 13:00) ──
+    (1, "2026-02-07", "12:20", "1", "mixed_doubles", "Tammi", "Steven", "Sheryl"),
+    (1, "2026-02-07", "12:25", "2", "mixed_doubles", "Megan", "Keiran", "Laura S"),
+    (1, "2026-02-07", "12:30", "3", "mixed_doubles", "Hannah", "Scott", "Allen"),
+    (1, "2026-02-07", "12:35", "4", "mixed_doubles", "Nicole", "Gregor", "Gayle"),
+    (1, "2026-02-07", "12:40", "5", "mixed_doubles", "Fiona", "Paul", "Steven"),
+    (1, "2026-02-07", "12:45", "6", "mixed_doubles", "Julie", "Alex", "Robert"),
+    (1, "2026-02-07", "12:50", "7", "mixed_doubles", "Lauren", "Gary", "Abi"),
+    (1, "2026-02-07", "12:55", "8", "mixed_doubles", "Olivia", "Ewan", "Megan"),
+    (1, "2026-02-07", "13:00", "9", "mixed_doubles", "Laura", "Stuart", "Colin"),
+    # ── SATURDAY 7TH FEBRUARY: Change Weights → Female Pro Doubles (13:05 – 13:10) ──
+    (1, "2026-02-07", "13:05", "1", "women_pro_doubles", "Lorna", "Lori", "Debbie"),
+    (1, "2026-02-07", "13:10", "2", "women_pro_doubles", "Eilidh", "Cassie", "Connie"),
+    # ── SUNDAY 8TH FEBRUARY: Men's Pro Doubles (09:35) ──
+    (2, "2026-02-08", "09:35", "1", "men_pro_doubles", "David", "Craig", "Danielle A"),
+    # ── SUNDAY 8TH FEBRUARY: Change Weight → Doubles Men (09:45 – 10:30) ──
+    (2, "2026-02-08", "09:45", "1", "men_doubles", "Stuart", "Ryan", "Debbie"),
+    (2, "2026-02-08", "09:50", "2", "men_doubles", "Robert", "Liam", "Stu B"),
+    (2, "2026-02-08", "09:55", "3", "men_doubles", "Jamie", "Evan", "Laura S"),
+    (2, "2026-02-08", "10:00", "4", "men_doubles", "Ross", "Aaron", "Melissa"),
+    (2, "2026-02-08", "10:05", "5", "men_doubles", "Alan", "Jade", "Laura Mc"),
+    (2, "2026-02-08", "10:10", "6", "men_doubles", "Steven", "Partner", "Abbie Y"),
+    (2, "2026-02-08", "10:15", "7", "men_doubles", "Gareth", "Alan", "Eilidh Mc"),
+    (2, "2026-02-08", "10:20", "8", "men_doubles", "Kenneth", "Darren", "Colin"),
+    (2, "2026-02-08", "10:25", "9", "men_doubles", "David", "Scott", "Nicole"),
+    (2, "2026-02-08", "10:30", "10", "men_doubles", "Ellie", "Ryan", "Jasmine"),
+    # ── SUNDAY 8TH FEBRUARY: Change Weight → Female Doubles (10:35) ──
+    (2, "2026-02-08", "10:35", "1", "women_doubles", "Sheryl", "Jillian", "Eilidh T"),
+    # ── SUNDAY 8TH FEBRUARY: Solo Open Female (10:40 – 11:20) ──
+    (2, "2026-02-08", "10:40", "1", "women_open", "Steph McFarlane", "", "Ewan F"),
+    (2, "2026-02-08", "10:50", "2", "women_open", "Brook Douglas", "", "Own Judge"),
+    (2, "2026-02-08", "10:55", "3", "women_open", "Lauren Reid", "", "Emma"),
+    (2, "2026-02-08", "11:00", "4", "women_open", "Jasmine", "", "Debbie"),
+    (2, "2026-02-08", "11:05", "5", "women_open", "Gemma", "", "Stu B"),
+    (2, "2026-02-08", "11:10", "6", "women_open", "Jordan", "", "Sara Jane"),
+    (2, "2026-02-08", "11:15", "7", "women_open", "Hannah", "", "Own Judge"),
+    (2, "2026-02-08", "11:20", "8", "women_open", "Rachel Carswell", "", "Declan"),
+    # ── SUNDAY 8TH FEBRUARY: Female Doubles (11:40 – 12:55) ──
+    (2, "2026-02-08", "11:40", "1", "women_doubles", "Jemma", "Megan", "Connie"),
+    (2, "2026-02-08", "11:45", "2", "women_doubles", "Dana", "Julie", "Debbie"),
+    (2, "2026-02-08", "11:50", "3", "women_doubles", "Megan", "Joely", "Melissa"),
+    (2, "2026-02-08", "11:55", "4", "women_doubles", "Jessica", "Katie", "Darren L"),
+    (2, "2026-02-08", "12:00", "5", "women_doubles", "Eilidh", "Demi", "Stuart"),
+    (2, "2026-02-08", "12:05", "6", "women_doubles", "Karen", "Katie K", "Laura Mc"),
+    (2, "2026-02-08", "12:10", "7", "women_doubles", "Isla", "Devon", "Abbie Y"),
+    (2, "2026-02-08", "12:15", "8", "women_doubles", "Abbie", "Jo", "Eilidh Mc"),
+    (2, "2026-02-08", "12:20", "9", "women_doubles", "Lauren", "Paula", "Nicole"),
+    (2, "2026-02-08", "12:25", "10", "women_doubles", "Kirsteen", "Kirsty", "Ewan F"),
+    (2, "2026-02-08", "12:30", "11", "women_doubles", "Ashleigh", "Caitlen", "Emma"),
+    (2, "2026-02-08", "12:35", "12", "women_doubles", "Sarah", "Lena", "Lauren"),
+    (2, "2026-02-08", "12:40", "13", "women_doubles", "Ashleigh", "Paula", "Laura S"),
+    (2, "2026-02-08", "12:45", "14", "women_doubles", "Adele", "Carol", "Jax"),
+    (2, "2026-02-08", "12:50", "15", "women_doubles", "Aila", "Holly", "Jasmine"),
+    (2, "2026-02-08", "12:55", "16", "women_doubles", "Louise", "Louise", "Own Judge"),
+]
+
+
+@hyrox_bp.route("/api/hyrox/events/load-feb-2026-sim", methods=["POST"])
+def api_load_feb_2026_sim():
+    """
+    Create or refresh the official CS Fitness 'HYROX SIM 2026 — Sat 7th & Sun 8th February'
+    event with all 62 competitors, start times, category blocks, bib numbers, and helpers.
+    """
+    db = get_db()
+    ensure_hyrox_tables(db)
+    ev_name = "HYROX SIM 2026 — Sat 7th & Sun 8th February"
+    sat_date = "2026-02-07"
+    sun_date = "2026-02-08"
+
+    existing_ev = db.execute(
+        "SELECT * FROM hyrox_events WHERE event_date=? AND end_date=? ORDER BY id DESC LIMIT 1",
+        (sat_date, sun_date),
+    ).fetchone()
+    if existing_ev:
+        event_id = existing_ev["id"]
+        db.execute(
+            "UPDATE hyrox_events SET name=?, num_days=2, wave_interval_mins=5, lanes_per_wave=1, "
+            "notes=?, status='live' WHERE id=?",
+            (ev_name, CS_HYROX_JUDGING_BRIEFING, event_id),
+        )
+        db.execute(
+            "DELETE FROM hyrox_splits WHERE entry_id IN (SELECT id FROM hyrox_entries WHERE event_id=?)",
+            (event_id,),
+        )
+        db.execute("DELETE FROM hyrox_entries WHERE event_id=?", (event_id,))
+        db.execute("DELETE FROM hyrox_heats WHERE event_id=?", (event_id,))
+    else:
+        cur_ev = db.execute(
+            "INSERT INTO hyrox_events (name, event_date, end_date, num_days, venue, wave_interval_mins, "
+            "lanes_per_wave, transition_buffer_mins, status, notes) "
+            "VALUES (?, ?, ?, 2, 'CS Fitness · Iron Works', 5, 1, 10, 'live', ?)",
+            (ev_name, sat_date, sun_date, CS_HYROX_JUDGING_BRIEFING),
+        )
+        event_id = cur_ev.lastrowid
+
+    created_ids = []
+    for day_num, s_date, st_time, bib_str, div_key, disp_name, part_name, helper_name in FEB_2026_SIM_ROSTER:
+        heat_row = db.execute(
+            "SELECT id FROM hyrox_heats WHERE event_id=? AND COALESCE(day_number, 1)=? AND start_time=? LIMIT 1",
+            (event_id, day_num, st_time),
+        ).fetchone()
+        if heat_row:
+            heat_id = heat_row["id"]
+        else:
+            max_h = db.execute(
+                "SELECT COALESCE(MAX(heat_number), 0) as m FROM hyrox_heats WHERE event_id=?",
+                (event_id,),
+            ).fetchone()["m"]
+            h_num = max_h + 1
+            div_lbl = HYROX_DIVISIONS.get(div_key, {}).get("label", div_key)
+            h_name = f"Day {day_num} · {st_time} — {div_lbl}"
+            cur_h = db.execute(
+                "INSERT INTO hyrox_heats (event_id, heat_number, day_number, slot_date, division_block, "
+                "transition_buffer_mins, name, start_time, max_lanes, status) "
+                "VALUES (?, ?, ?, ?, ?, 0, ?, ?, 1, 'scheduled')",
+                (event_id, h_num, day_num, s_date, div_key, h_name, st_time),
+            )
+            heat_id = cur_h.lastrowid
+
+        eid, _ = _create_entry_record(
+            db,
+            event_id,
+            {
+                "display_name": disp_name,
+                "partner_name": part_name,
+                "division": div_key,
+                "bib_number": bib_str,
+                "heat_id": heat_id,
+                "heat_time": st_time,
+                "day_number": day_num,
+                "volunteer_name": helper_name,
+            },
+            upsert=False,
+        )
+        if eid:
+            # Ensure bib_number matches the official sheet's per-block bib number
+            db.execute("UPDATE hyrox_entries SET bib_number=? WHERE id=?", (bib_str, eid))
+            created_ids.append(eid)
+
+    db.commit()
+    ev_final = db.execute("SELECT * FROM hyrox_events WHERE id=?", (event_id,)).fetchone()
+    return jsonify({
+        "ok": True,
+        "event": dict(ev_final),
+        "entries_count": len(created_ids),
+    }), 201
+
+
+@hyrox_bp.route("/api/hyrox/events/<int:event_id>/auto-bibs", methods=["POST"])
+def api_auto_bibs_per_block(event_id):
+    """
+    Auto-number Bib # sequentially (1..N) within each chronological category block on each day,
+    matching the official CS Fitness Start Sheet format.
+    """
+    db = get_db()
+    ensure_hyrox_tables(db)
+    rows = db.execute(
+        """
+        SELECT e.id, e.division, COALESCE(h.day_number, 1) as day_num, COALESCE(h.start_time, '99:99') as st
+        FROM hyrox_entries e
+        LEFT JOIN hyrox_heats h ON h.id = e.heat_id
+        WHERE e.event_id = ? AND e.status != 'dns'
+        ORDER BY day_num ASC, st ASC, e.id ASC
+        """,
+        (event_id,),
+    ).fetchall()
+    prev_day = None
+    prev_div = None
+    counter = 0
+    for r in rows:
+        d_num = int(r["day_num"] or 1)
+        div_k = r["division"] or "men_open"
+        if d_num != prev_day or div_k != prev_div:
+            counter = 1
+            prev_day = d_num
+            prev_div = div_k
+        else:
+            counter += 1
+        db.execute("UPDATE hyrox_entries SET bib_number=? WHERE id=?", (str(counter), r["id"]))
+    db.commit()
+    return jsonify({"ok": True, "updated_count": len(rows)})
+
+
+# ── 2-Mat UHF RFID Timing Engine (Port 1 = OUT, Port 2 = IN; 17 Crossings -> 16 Splits) ──
+
+RFID_DEFAULT_DEBOUNCE_MS = 12_000      # 12s same-gate debounce (handles solo lingering + doubles partners)
+RFID_DEFAULT_MIN_RUN_MS = 180_000      # 3:00 minimum for 1.2km run
+RFID_DEFAULT_MIN_STATION_MS = 30_000   # 0:30 minimum for station
+
+
+def _normalize_rfid_gate_and_port(raw_gate=None, raw_port=None):
+    """
+    Map Chafon CF810 / Impinj R700 antenna port or gate label to ('OUT' | 'IN', port_int):
+      - Port 1 (or 3) -> 'OUT' gate (Race Start, Station Exits #1..#7, Finish after Wall Balls = 9 reads)
+      - Port 2 (or 4) -> 'IN' gate (Run Finishes / Station Entries #1..#8 = 8 reads)
+    """
+    g_str = str(raw_gate or "").strip().upper()
+    p_int = None
+    if raw_port is not None and str(raw_port).strip() != "":
+        try:
+            p_int = int(raw_port)
+        except ValueError:
+            p_int = None
+
+    if g_str in ("OUT", "EXIT", "START", "FINISH", "PORT1", "ANT1"):
+        return "OUT", (p_int if p_int in (1, 3) else 1)
+    if g_str in ("IN", "ENTRY", "STATION", "PORT2", "ANT2"):
+        return "IN", (p_int if p_int in (2, 4) else 2)
+
+    if p_int in (2, 4):
+        return "IN", p_int
+    return "OUT", (p_int or 1)
+
+
+def process_rfid_crossing(
+    db,
+    payload,
+    default_event_id=None,
+    debounce_ms=RFID_DEFAULT_DEBOUNCE_MS,
+    min_run_ms=RFID_DEFAULT_MIN_RUN_MS,
+    min_station_ms=RFID_DEFAULT_MIN_STATION_MS,
+    enforce_min_time=True,
+):
+    """
+    Process a single UHF RFID mat crossing from the Raspberry Pi edge agent or simulator.
+
+    2-Mat Physical Layout (`HYROX RFID Timing - Basic Setup.docx`):
+      - Port 1 = `OUT` Mat (Start + leaving stations to start Runs 2..8 + Finish after Wall Balls = 9 reads)
+      - Port 2 = `IN` Mat  (Coming off Runs 1..8 into stations 1..8 = 8 reads)
+      - Total = 17 strictly alternating reads (`OUT -> IN -> OUT -> IN ... -> OUT`) -> 16 splits.
+
+    Built-in Guards:
+      1. Same-gate debounce (`12s` default) per entry (covers Doubles where both partners wear a chip).
+      2. Strict `OUT`/`IN` alternation check.
+      3. Minimum split duration guard (`3:00` run, `0:30` station when `enforce_min_time=True`).
+      4. Missed-read auto-recovery & Race Director flagging (`rfid_flagged = 1`) when an athlete skips
+         a mat and arrives at the next gate after `min_run_ms + min_station_ms`.
+    """
+    ensure_hyrox_tables(db)
+    epc = str(payload.get("epc") or payload.get("rfid_epc") or "").strip().upper()
+    gate, ant_port = _normalize_rfid_gate_and_port(
+        payload.get("gate"),
+        payload.get("antenna_port") if "antenna_port" in payload else payload.get("port"),
+    )
+    ts_ms = int(payload.get("timestamp_ms") or payload.get("completed_at_ms") or (time.time() * 1000))
+    peak_rssi = payload.get("peak_rssi_dbm") if "peak_rssi_dbm" in payload else payload.get("rssi")
+    peak_rssi_val = float(peak_rssi) if peak_rssi is not None and str(peak_rssi) != "" else None
+    read_count = int(payload.get("read_count") or 1)
+    source_device = str(payload.get("source_device") or "pi-edge").strip()
+
+    if "debounce_ms" in payload and payload.get("debounce_ms") is not None:
+        debounce_ms = int(payload["debounce_ms"])
+    if "min_run_ms" in payload and payload.get("min_run_ms") is not None:
+        min_run_ms = int(payload["min_run_ms"])
+    if "min_station_ms" in payload and payload.get("min_station_ms") is not None:
+        min_station_ms = int(payload["min_station_ms"])
+    if "enforce_min_time" in payload and payload.get("enforce_min_time") is not None:
+        enforce_min_time = bool(payload["enforce_min_time"])
+
+    eff_min_run_ms = min_run_ms if enforce_min_time else 1000
+    eff_min_station_ms = min_station_ms if enforce_min_time else 1000
+
+    event_id = get_active_event_id(db, payload.get("event_id") or default_event_id)
+
+    # Locate matching entry by entry_id, EPC (athlete or partner), or bib_number
+    entry_row = None
+    if payload.get("entry_id"):
+        entry_row = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (int(payload["entry_id"]),)).fetchone()
+    if not entry_row and epc:
+        if event_id:
+            entry_row = db.execute(
+                "SELECT * FROM hyrox_entries WHERE event_id=? AND (UPPER(rfid_epc)=? OR UPPER(partner_rfid_epc)=?) "
+                "ORDER BY CASE status WHEN 'racing' THEN 0 WHEN 'scheduled' THEN 1 ELSE 2 END, id ASC LIMIT 1",
+                (event_id, epc, epc),
+            ).fetchone()
+        if not entry_row:
+            entry_row = db.execute(
+                "SELECT * FROM hyrox_entries WHERE UPPER(rfid_epc)=? OR UPPER(partner_rfid_epc)=? "
+                "ORDER BY CASE status WHEN 'racing' THEN 0 WHEN 'scheduled' THEN 1 ELSE 2 END, id DESC LIMIT 1",
+                (epc, epc),
+            ).fetchone()
+    if not entry_row and payload.get("bib_number") and event_id:
+        entry_row = db.execute(
+            "SELECT * FROM hyrox_entries WHERE event_id=? AND bib_number=? LIMIT 1",
+            (event_id, str(payload["bib_number"]).strip()),
+        ).fetchone()
+
+    def _log_read(status_code, crossing_num=None, split_idx=None, note="", eid=None, evid=None):
+        cur_r = db.execute(
+            "INSERT INTO hyrox_rfid_reads (event_id, entry_id, epc, antenna_port, gate, timestamp_ms, "
+            "peak_rssi_dbm, read_count, crossing_number, split_index, status, source_device, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                evid,
+                eid,
+                epc or f"ENTRY-{eid or 'UNKNOWN'}",
+                ant_port,
+                gate,
+                ts_ms,
+                peak_rssi_val,
+                read_count,
+                crossing_num,
+                split_idx,
+                status_code,
+                source_device,
+                note,
+            ),
+        )
+        return cur_r.lastrowid
+
+    if not entry_row:
+        read_id = _log_read("unassigned_chip", note="No athlete entry matched this EPC", eid=None, evid=event_id)
+        return {
+            "ok": False,
+            "status": "unassigned_chip",
+            "read_id": read_id,
+            "epc": epc,
+            "gate": gate,
+            "antenna_port": ant_port,
+            "timestamp_ms": ts_ms,
+            "message": f"Unassigned RFID chip '{epc}' crossed {gate} (Port {ant_port}). Assign it to an athlete in Check-In.",
+        }
+
+    entry_id = entry_row["id"]
+    event_id = entry_row["event_id"]
+    if not epc:
+        epc = (entry_row["rfid_epc"] or f"BIB-{entry_row['bib_number']}").upper()
+
+    ensure_entry_splits(db, entry_id)
+
+    # Rule 1: Same-Gate Debounce (checks recent accepted/recovered reads for this entry on the same gate)
+    recent_same_gate = db.execute(
+        "SELECT id, timestamp_ms FROM hyrox_rfid_reads "
+        "WHERE entry_id=? AND gate=? AND status IN ('accepted', 'missed_read_recovered') "
+        "ORDER BY timestamp_ms DESC LIMIT 1",
+        (entry_id, gate),
+    ).fetchone()
+    if recent_same_gate and 0 <= (ts_ms - int(recent_same_gate["timestamp_ms"])) < debounce_ms:
+        read_id = _log_read(
+            "debounced",
+            note=f"Ignored repeat {gate} crossing within {debounce_ms // 1000}s debounce window",
+            eid=entry_id,
+            evid=event_id,
+        )
+        return {
+            "ok": True,
+            "status": "debounced",
+            "read_id": read_id,
+            "entry_id": entry_id,
+            "gate": gate,
+            "timestamp_ms": ts_ms,
+            "entry": serialize_entry(db, entry_row, include_splits=True, include_history=False),
+        }
+
+    if entry_row["status"] == "finished":
+        read_id = _log_read("already_finished", crossing_num=17, split_idx=16, note="Entry already finished", eid=entry_id, evid=event_id)
+        return {
+            "ok": True,
+            "status": "already_finished",
+            "read_id": read_id,
+            "entry_id": entry_id,
+            "gate": gate,
+            "entry": serialize_entry(db, entry_row, include_splits=True, include_history=False),
+        }
+
+    splits = db.execute(
+        "SELECT * FROM hyrox_splits WHERE entry_id=? ORDER BY split_index ASC",
+        (entry_id,),
+    ).fetchall()
+
+    next_split = None
+    last_completed_ts = entry_row["started_at_ms"]
+    completed_count = 0
+    for s in splits:
+        if s["duration_ms"] is not None:
+            completed_count += 1
+            if s["completed_at_ms"]:
+                last_completed_ts = int(s["completed_at_ms"])
+            elif last_completed_ts is not None:
+                last_completed_ts = int(last_completed_ts) + int(s["duration_ms"])
+        elif next_split is None:
+            next_split = s
+
+    # Case A: Athlete has not started yet (Crossing #1 = OUT #1 -> Race Start)
+    if not entry_row["started_at_ms"] and completed_count == 0:
+        if gate == "OUT":
+            db.execute(
+                "UPDATE hyrox_entries SET status='racing', started_at_ms=?, out_reads_count=1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (ts_ms, entry_id),
+            )
+            if entry_row["heat_id"]:
+                db.execute("UPDATE hyrox_heats SET status='racing' WHERE id=? AND status='scheduled'", (entry_row["heat_id"],))
+            read_id = _log_read("accepted", crossing_num=1, split_idx=0, note="OUT #1 — Race Started (Run 1)", eid=entry_id, evid=event_id)
+            updated = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+            return {
+                "ok": True,
+                "status": "accepted",
+                "action": "started",
+                "crossing_number": 1,
+                "completed_split_index": 0,
+                "read_id": read_id,
+                "gate": gate,
+                "entry": serialize_entry(db, updated, include_splits=True, include_history=False),
+            }
+        else:
+            # Crossed IN before starting at OUT #1
+            read_id = _log_read(
+                "out_of_sequence",
+                crossing_num=0,
+                split_idx=0,
+                note="Crossed IN before race start (expected OUT #1 to start Run 1)",
+                eid=entry_id,
+                evid=event_id,
+            )
+            return {
+                "ok": False,
+                "status": "out_of_sequence",
+                "read_id": read_id,
+                "gate": gate,
+                "expected_gate": "OUT",
+                "message": "Expected OUT gate (Port 1) to start the race, but received IN gate (Port 2).",
+                "entry": serialize_entry(db, entry_row, include_splits=True, include_history=False),
+            }
+
+    if not next_split:
+        recalculate_entry_totals(db, entry_id)
+        updated = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+        read_id = _log_read("already_finished", crossing_num=17, split_idx=16, eid=entry_id, evid=event_id)
+        return {
+            "ok": True,
+            "status": "already_finished",
+            "read_id": read_id,
+            "entry": serialize_entry(db, updated, include_splits=True, include_history=False),
+        }
+
+    target_idx = int(next_split["split_index"])
+    expected_gate = "IN" if (target_idx % 2 == 1) else "OUT"
+    prev_ts = int(last_completed_ts or entry_row["started_at_ms"] or (ts_ms - 1000))
+    elapsed_ms = max(0, ts_ms - prev_ts)
+    min_req_ms = eff_min_run_ms if next_split["split_type"] == "run" else eff_min_station_ms
+
+    # Case B: Expected gate crossed (`OUT -> IN -> OUT -> IN`)
+    if gate == expected_gate:
+        if elapsed_ms < min_req_ms:
+            read_id = _log_read(
+                "too_fast",
+                crossing_num=target_idx + 1,
+                split_idx=target_idx,
+                note=f"Rejected {gate} read after {format_ms(elapsed_ms)} (min required {format_ms(min_req_ms)} for {next_split['label']})",
+                eid=entry_id,
+                evid=event_id,
+            )
+            return {
+                "ok": False,
+                "status": "too_fast",
+                "read_id": read_id,
+                "gate": gate,
+                "expected_gate": expected_gate,
+                "elapsed_ms": elapsed_ms,
+                "min_required_ms": min_req_ms,
+                "message": f"Split {target_idx} ({next_split['label']}) elapsed {format_ms(elapsed_ms)} is below minimum {format_ms(min_req_ms)}.",
+                "entry": serialize_entry(db, entry_row, include_splits=True, include_history=False),
+            }
+
+        crossing_num = target_idx + 1
+        db.execute(
+            "UPDATE hyrox_splits SET duration_ms=?, completed_at_ms=?, edited_by='rfid', notes=? "
+            "WHERE entry_id=? AND split_index=?",
+            (elapsed_ms, ts_ms, f"RFID {gate} (Port {ant_port})", entry_id, target_idx),
+        )
+        if gate == "OUT":
+            db.execute("UPDATE hyrox_entries SET out_reads_count = COALESCE(out_reads_count, 0) + 1 WHERE id=?", (entry_id,))
+        else:
+            db.execute("UPDATE hyrox_entries SET in_reads_count = COALESCE(in_reads_count, 0) + 1 WHERE id=?", (entry_id,))
+
+        if target_idx == 16:
+            db.execute("UPDATE hyrox_entries SET finished_at_ms=? WHERE id=?", (ts_ms, entry_id))
+
+        recalculate_entry_totals(db, entry_id)
+        read_id = _log_read(
+            "accepted",
+            crossing_num=crossing_num,
+            split_idx=target_idx,
+            note=f"Completed Split {target_idx}: {next_split['label']} ({format_ms(elapsed_ms)})",
+            eid=entry_id,
+            evid=event_id,
+        )
+        updated = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+        return {
+            "ok": True,
+            "status": "accepted",
+            "action": "finished" if target_idx == 16 else "split_completed",
+            "crossing_number": crossing_num,
+            "completed_split_index": target_idx,
+            "duration_ms": elapsed_ms,
+            "read_id": read_id,
+            "gate": gate,
+            "entry": serialize_entry(db, updated, include_splits=True, include_history=False),
+        }
+
+    # Case C: Wrong gate (`gate != expected_gate`) — check if a Missed Read occurred on `target_idx`
+    # and the athlete is now genuinely completing `target_idx + 1`!
+    combined_min_ms = (eff_min_run_ms + eff_min_station_ms) if enforce_min_time else 2000
+    if target_idx <= 15 and elapsed_ms >= combined_min_ms:
+        second_idx = target_idx + 1
+        second_tmpl = HYROX_SPLITS_TEMPLATE[second_idx - 1]
+        # Estimate ratio based on whether first split is run (~54%) or station (~46%)
+        first_ratio = 0.54 if next_split["split_type"] == "run" else 0.46
+        first_ms = int(round(elapsed_ms * first_ratio))
+        second_ms = max(1000, elapsed_ms - first_ms)
+        first_completed_ts = prev_ts + first_ms
+
+        db.execute(
+            "UPDATE hyrox_splits SET duration_ms=?, completed_at_ms=?, edited_by='rfid_estimated', "
+            "notes=? WHERE entry_id=? AND split_index=?",
+            (
+                first_ms,
+                first_completed_ts,
+                f"Auto-estimated (missed {expected_gate} mat read)",
+                entry_id,
+                target_idx,
+            ),
+        )
+        db.execute(
+            "UPDATE hyrox_splits SET duration_ms=?, completed_at_ms=?, edited_by='rfid_estimated', "
+            "notes=? WHERE entry_id=? AND split_index=?",
+            (
+                second_ms,
+                ts_ms,
+                f"Auto-split on {gate} after missed {expected_gate} read",
+                entry_id,
+                second_idx,
+            ),
+        )
+        flag_msg = (
+            f"Missed {expected_gate} read on Split {target_idx} ({next_split['label']}) — "
+            f"auto-split {format_ms(elapsed_ms)} across Splits {target_idx} & {second_idx}"
+        )
+        if gate == "OUT":
+            db.execute(
+                "UPDATE hyrox_entries SET out_reads_count = COALESCE(out_reads_count, 0) + 1, "
+                "rfid_flagged=1, rfid_flag_reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (flag_msg, entry_id),
+            )
+        else:
+            db.execute(
+                "UPDATE hyrox_entries SET in_reads_count = COALESCE(in_reads_count, 0) + 1, "
+                "rfid_flagged=1, rfid_flag_reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (flag_msg, entry_id),
+            )
+        if second_idx == 16:
+            db.execute("UPDATE hyrox_entries SET finished_at_ms=? WHERE id=?", (ts_ms, entry_id))
+
+        recalculate_entry_totals(db, entry_id)
+        read_id = _log_read(
+            "missed_read_recovered",
+            crossing_num=second_idx + 1,
+            split_idx=second_idx,
+            note=flag_msg,
+            eid=entry_id,
+            evid=event_id,
+        )
+        updated = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+        return {
+            "ok": True,
+            "status": "missed_read_recovered",
+            "action": "finished" if second_idx == 16 else "missed_read_auto_split",
+            "crossing_number": second_idx + 1,
+            "completed_split_index": second_idx,
+            "estimated_split_indices": [target_idx, second_idx],
+            "flag_reason": flag_msg,
+            "read_id": read_id,
+            "gate": gate,
+            "entry": serialize_entry(db, updated, include_splits=True, include_history=False),
+        }
+
+    # Otherwise it is a stray out-of-sequence read (e.g. athlete walked near the other mat early)
+    read_id = _log_read(
+        "out_of_sequence",
+        crossing_num=target_idx + 1,
+        split_idx=target_idx,
+        note=f"Ignored {gate} read after {format_ms(elapsed_ms)} (expected {expected_gate} for {next_split['label']})",
+        eid=entry_id,
+        evid=event_id,
+    )
+    return {
+        "ok": False,
+        "status": "out_of_sequence",
+        "read_id": read_id,
+        "gate": gate,
+        "expected_gate": expected_gate,
+        "elapsed_ms": elapsed_ms,
+        "message": f"Ignored out-of-sequence {gate} read (athlete is on {next_split['label']}, expecting {expected_gate} gate).",
+        "entry": serialize_entry(db, entry_row, include_splits=True, include_history=False),
+    }
+
+
+@hyrox_bp.route("/api/hyrox/rfid/ingest", methods=["POST"])
+def api_rfid_ingest():
+    """
+    Ingest single or batch UHF RFID mat crossings from the Raspberry Pi edge agent
+    (`8-week-app/rfid_pi_agent.py`) or the Race Director Console test simulator.
+    """
+    db = get_db()
+    ensure_hyrox_tables(db)
+    data = request.get_json(force=True) or {}
+    default_event_id = data.get("event_id")
+    enforce_min_time = data.get("enforce_min_time", True)
+
+    reads_list = data.get("reads") if isinstance(data.get("reads"), list) else [data]
+    results = []
+    accepted_count = 0
+    flagged_count = 0
+
+    for item in reads_list:
+        if not isinstance(item, dict):
+            continue
+        item_copy = dict(item)
+        if "enforce_min_time" not in item_copy:
+            item_copy["enforce_min_time"] = enforce_min_time
+        res = process_rfid_crossing(db, item_copy, default_event_id=default_event_id)
+        if res.get("status") == "accepted":
+            accepted_count += 1
+        elif res.get("status") == "missed_read_recovered":
+            accepted_count += 1
+            flagged_count += 1
+        results.append(res)
+
+    db.commit()
+    if len(results) == 1 and "reads" not in data:
+        single = results[0]
+        code = 200 if single.get("ok") else 422
+        return jsonify(single), code
+
+    return jsonify({
+        "ok": True,
+        "processed_count": len(results),
+        "accepted_count": accepted_count,
+        "flagged_count": flagged_count,
+        "results": results,
+    })
+
+
+@hyrox_bp.route("/api/hyrox/entries/<int:entry_id>/rfid-assign", methods=["POST", "PUT"])
+def api_assign_entry_rfid(entry_id):
+    """Assign a team chip EPC to an entry or clear an `rfid_flagged` review alert."""
+    db = get_db()
+    ensure_hyrox_tables(db)
+    row = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "Entry not found"}), 404
+
+    data = request.get_json(force=True) or {}
+    r_d = dict(row)
+    new_epc = str(data.get("rfid_epc", r_d.get("rfid_epc") or "") or "").strip().upper()
+    new_partner_epc = str(data.get("partner_rfid_epc", r_d.get("partner_rfid_epc") or "") or "").strip().upper()
+    clear_flag = bool(data.get("clear_flag"))
+
+    if "partner_rfid_epc" in data and new_partner_epc:
+        return jsonify({"error": "Use one RFID tag per entry, including doubles."}), 400
+    for epc in (new_epc, new_partner_epc):
+        if not epc:
+            continue
+        conflict = db.execute(
+            "SELECT display_name FROM hyrox_entries WHERE event_id=? AND id!=? "
+            "AND (UPPER(TRIM(rfid_epc))=? OR UPPER(TRIM(partner_rfid_epc))=?) LIMIT 1",
+            (row["event_id"], entry_id, epc, epc),
+        ).fetchone()
+        if conflict:
+            return jsonify({"error": f"Tag {epc} is already assigned to {conflict['display_name']} in this event."}), 409
+
+    if clear_flag:
+        db.execute(
+            "UPDATE hyrox_entries SET rfid_epc=?, partner_rfid_epc=?, rfid_flagged=0, rfid_flag_reason='', "
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (new_epc, new_partner_epc, entry_id),
+        )
+    else:
+        db.execute(
+            "UPDATE hyrox_entries SET rfid_epc=?, partner_rfid_epc=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (new_epc, new_partner_epc, entry_id),
+        )
+    db.commit()
+    updated = db.execute("SELECT * FROM hyrox_entries WHERE id=?", (entry_id,)).fetchone()
+    return jsonify({
+        "ok": True,
+        "entry": serialize_entry(db, updated, include_splits=True, include_history=False),
+    })
+
+
+@hyrox_bp.route("/api/hyrox/events/<int:event_id>/rfid/status", methods=["GET"])
+def api_event_rfid_status(event_id):
+    """
+    Return live 2-Mat RFID Gate status (`OUT` on Port 1 / `IN` on Port 2),
+    assigned chip count, flagged entries needing Race Director review,
+    and the most recent gate crossings.
+    """
+    db = get_db()
+    ensure_hyrox_tables(db)
+    ev = db.execute("SELECT * FROM hyrox_events WHERE id=?", (event_id,)).fetchone()
+    if not ev:
+        return jsonify({"error": "Event not found"}), 404
+
+    entry_rows = db.execute("SELECT * FROM hyrox_entries WHERE event_id=? ORDER BY id ASC", (event_id,)).fetchall()
+    entries = [serialize_entry(db, r, include_splits=True, include_history=False) for r in entry_rows]
+
+    chip_assigned_entries = [e for e in entries if e.get("rfid_epc") or e.get("partner_rfid_epc")]
+    flagged_entries = [e for e in entries if e.get("rfid_flagged")]
+    racing_entries = [e for e in entries if e.get("status") == "racing"]
+
+    recent_reads_rows = db.execute(
+        "SELECT r.*, e.display_name, e.partner_name, e.bib_number, e.division "
+        "FROM hyrox_rfid_reads r LEFT JOIN hyrox_entries e ON e.id = r.entry_id "
+        "WHERE r.event_id=? OR r.event_id IS NULL "
+        "ORDER BY r.id DESC LIMIT 40",
+        (event_id,),
+    ).fetchall()
+    recent_reads = [dict(r) for r in recent_reads_rows]
+
+    return jsonify({
+        "ok": True,
+        "server_time_ms": int(time.time() * 1000),
+        "event_id": event_id,
+        "chips_assigned_count": len(chip_assigned_entries),
+        "flagged_count": len(flagged_entries),
+        "flagged_entries": flagged_entries,
+        "racing_entries": racing_entries,
+        "recent_reads": recent_reads,
+    })
+
+
 

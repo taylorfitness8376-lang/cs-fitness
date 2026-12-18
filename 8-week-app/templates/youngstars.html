@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Youngstars {{ page|capitalize }} | CS Fitness</title>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;1,800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root { color-scheme: dark; --bg:#050806; --surface:#0d140f; --surface-2:#131e16; --border:rgba(61,255,79,.24); --green:#3DFF4F; --blue:#38bdf8; --text:#f8fafc; --muted:#94a3b8; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:radial-gradient(circle at top,#0d2012 0%,var(--bg) 60%); color:var(--text); font-family:Inter,sans-serif; padding-bottom:4rem; }
+    .topbar { background:rgba(8,13,10,.94); border-bottom:1px solid var(--border); padding:.85rem 1.4rem; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; position:sticky; top:0; z-index:10; backdrop-filter:blur(10px); }
+    .brand { display:flex; align-items:center; gap:.75rem; }
+    .brand img { width:44px; height:44px; border:1px solid var(--border); border-radius:8px; object-fit:contain; }
+    .brand-title, h1, h2, h3 { font-family:"Barlow Condensed",sans-serif; font-weight:800; text-transform:uppercase; letter-spacing:.03em; }
+    .brand-title { font-style:italic; font-size:1.6rem; line-height:1; }
+    .brand-title span { color:var(--green); }
+    .brand-subtitle { color:var(--muted); font:800 1rem "Barlow Condensed",sans-serif; text-transform:uppercase; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+    .nav-link, button { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:.52rem .9rem; border-radius:9px; font:700 .82rem Inter,sans-serif; border:1px solid rgba(255,255,255,.14); background:var(--surface-2); color:var(--text); text-decoration:none; cursor:pointer; }
+    .nav-link:hover, button:hover { border-color:var(--green); }
+    .nav-link[aria-current="page"] { color:var(--green); border-color:var(--green); background:rgba(61,255,79,.1); }
+    main { max-width:1520px; margin:0 auto; padding:1rem; }
+    .page-heading { display:flex; justify-content:space-between; align-items:end; flex-wrap:wrap; gap:1rem; margin:.4rem 0 1rem; }
+    .eyebrow { color:var(--green); font-size:.7rem; font-weight:800; letter-spacing:.1em; text-transform:uppercase; }
+    h1 { font-style:italic; font-size:clamp(2rem,4vw,2.8rem); margin:.15rem 0; line-height:1; }
+    h2 { font-size:1.35rem; margin:0 0 .4rem; }
+    h3 { font-size:1.2rem; margin:0 0 .5rem; }
+    .event-picker { width:min(100%,340px); }
+    .notice { margin:0 0 1rem; padding:.75rem 1rem; border:1px solid rgba(56,189,248,.25); border-radius:9px; background:rgba(56,189,248,.07); color:#cbd5e1; font-size:.78rem; line-height:1.5; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:.85rem; }
+    section, article { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:1rem; margin-bottom:.85rem; min-width:0; }
+    .section-heading { padding-bottom:.6rem; margin-bottom:.7rem; border-bottom:1px solid rgba(255,255,255,.08); }
+    label { display:block; margin:.75rem 0 .3rem; color:var(--muted); font-size:.68rem; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
+    input, select { width:100%; min-height:40px; padding:.5rem .65rem; border:1px solid rgba(255,255,255,.16); border-radius:7px; background:#070d09; color:var(--text); font:inherit; font-size:.85rem; }
+    input:focus, select:focus, button:focus-visible, a:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+    button.primary, form button { background:var(--green); border-color:var(--green); color:#041206; }
+    button:disabled { opacity:.5; cursor:wait; }
+    .clock { color:var(--green); font:800 clamp(2.4rem,5vw,3.8rem) "Barlow Condensed",sans-serif; font-variant-numeric:tabular-nums; line-height:1; margin:.7rem 0; }
+    .muted { color:var(--muted); font-size:.8rem; line-height:1.5; } .error { color:#fda4af; font-size:.85rem; }
+    .race-meta { color:var(--blue); font-size:.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.04em; }
+    .stage-info { color:#cbd5e1; font-size:.82rem; line-height:1.5; }
+    .race-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.8rem; }
+    .race-actions button { min-height:48px; }
+    #course, .finish-splits { margin:.5rem 0 0; padding-left:1.5rem; color:#cbd5e1; font-size:.82rem; line-height:1.8; }
+    .finish-splits { padding-top:.5rem; border-top:1px solid rgba(255,255,255,.08); }
+    .empty { color:var(--muted); padding:1rem; }
+    @media(max-width:680px) { .topbar { position:static; padding:.8rem; } main { padding:.85rem; } nav { width:100%; } .nav-link { flex:1 1 auto; } }
+    @media print { .topbar nav, .event-picker, button, .notice, .eyebrow { display:none; } body, section, article { color:black; background:white; } .clock { color:black; } article { break-inside:avoid; } }
+  </style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="/static/logo.jpg" alt="CS Fitness">
+    <div><div class="brand-title">CS <span>Fitness</span></div><div class="brand-subtitle">HYROX Youngstars · {{ page }}</div></div>
+  </div>
+  <nav aria-label="Youngstars navigation">
+    <a class="nav-link" data-youngstars-page="setup" href="/hyrox/youngstars/setup"{% if page == 'setup' %} aria-current="page"{% endif %}>🏁 Race console</a>
+    <a class="nav-link" data-youngstars-page="timing" href="/hyrox/youngstars/timing"{% if page == 'timing' %} aria-current="page"{% endif %}>⏱️ Judge timing</a>
+    <a class="nav-link" data-youngstars-page="live" href="/hyrox/youngstars/live"{% if page == 'live' %} aria-current="page"{% endif %}>📺 Live timing</a>
+    <a class="nav-link" data-youngstars-page="finishers" href="/hyrox/youngstars/finishers"{% if page == 'finishers' %} aria-current="page"{% endif %}>🏅 Finishers</a>
+    <a class="nav-link" href="/">🏠 CS Hub</a>
+  </nav>
+</header>
+<main>
+  <div class="page-heading">
+    <div><div class="eyebrow">CS Performance · Youngstars</div><h1>{% if page == 'setup' %}Race director{% elif page == 'timing' %}Judge timing{% elif page == 'live' %}Live race monitor{% else %}Finisher results{% endif %}</h1></div>
+    <div class="event-picker"><label for="event">Selected Youngstars event</label><select id="event" aria-label="Select event"></select></div>
+  </div>
+  <p class="notice">Staff only · Confirm each athlete’s race-day age and applicable movement standards before racing. Youngstars events and results are separate from adult races.</p>
+  <p id="error" class="error" role="alert"></p>
+  {% if page == 'setup' %}
+  <div class="grid">
+    <section>
+      <div class="section-heading"><h2>1. Event setup</h2><span class="muted">Create a Youngstars race day.</span></div>
+      <form id="event-form">
+        <label for="event-name">Event name</label><input id="event-name" required maxlength="120">
+        <label for="event-date">Date</label><input id="event-date" type="date" required>
+        <p><button>Create event</button></p>
+      </form>
+    </section>
+    <section>
+      <div class="section-heading"><h2>2. Add athlete</h2><span class="muted">Select the athlete’s age on race day.</span></div>
+      <form id="entry-form">
+        <label for="name">Name or race identifier</label><input id="name" required maxlength="120">
+        <label for="age">Race-day age group</label>
+        <select id="age"><option>8-9</option><option>10-11</option><option>12-13</option><option>14-15</option></select>
+        <label for="category">Category</label><select id="category"><option value="girls">Girls</option><option value="boys">Boys</option></select>
+        <p><button>Add athlete</button></p>
+      </form>
+    </section>
+  </div>
+  <section><div class="section-heading"><h2>3. Course &amp; station standards</h2><span class="muted">Updates with the selected age group and category above.</span></div><ol id="course"></ol></section>
+  {% endif %}
+  {% if page == 'finishers' %}<p><button class="primary" type="button" onclick="window.print()">Print finishers</button></p>{% endif %}
+  <div class="section-heading"><h2>{% if page == 'setup' %}4. Youngstars entries{% elif page == 'finishers' %}Finished athletes{% else %}Athletes{% endif %}</h2></div>
+  <div id="entries" class="grid"></div>
+</main>
+<script>
+const page = {{ page|tojson }};
+const eventSelect = document.getElementById('event');
+const errorBox = document.getElementById('error');
+const entriesBox = document.getElementById('entries');
+let courses = {};
+let busy = false;
+
+async function api(url, data) {
+  const res = await fetch(url, data === undefined ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || 'Request failed');
+  return result;
+}
+function showError(error) { errorBox.textContent = error.message || String(error); }
+function node(tag, text, cls) {
+  const el = document.createElement(tag); el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+function clock(ms) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`;
+}
+function updateEventLinks() {
+  const eventId = /^\d+$/.test(eventSelect.value) ? eventSelect.value : '';
+  document.querySelectorAll('[data-youngstars-page]').forEach(link => {
+    link.href = `/hyrox/youngstars/${link.dataset.youngstarsPage}${eventId ? `?event=${encodeURIComponent(eventId)}` : ''}`;
+  });
+}
+async function loadEvents(selectId) {
+  const events = await api('/api/hyrox/youngstars/events');
+  const selected = String(selectId || eventSelect.value || '');
+  eventSelect.replaceChildren();
+  if (!events.length) eventSelect.append(node('option', 'Create an event first'));
+  events.forEach(event => {
+    const option = node('option', `${event.name} · ${event.event_date}`);
+    option.value = event.id; eventSelect.append(option);
+  });
+  if (events.some(e => String(e.id) === selected)) eventSelect.value = selected;
+  updateEventLinks();
+  await refresh();
+}
+function preview() {
+  if (page !== 'setup' || !courses[document.getElementById('age').value]) return;
+  const list = document.getElementById('course');
+  list.replaceChildren(...courses[document.getElementById('age').value][document.getElementById('category').value].map(s => node('li', s.label)));
+}
+async function action(id, command, button, completed) {
+  button.disabled = true; busy = true;
+  try { await api(`/api/hyrox/youngstars/entries/${id}/${command}`, {expected_stage:completed}); await refresh(); }
+  catch (error) { showError(error); }
+  finally { busy = false; button.disabled = false; }
+}
+async function refresh() {
+  if (!eventSelect.value || !/^\d+$/.test(eventSelect.value)) { entriesBox.replaceChildren(); return; }
+  const state = await api(`/api/hyrox/youngstars/events/${eventSelect.value}`);
+  const entries = page === 'finishers' ? state.entries.filter(e => e.status === 'finished') : state.entries;
+  entriesBox.replaceChildren();
+  if (!entries.length) entriesBox.append(node('p', 'No athletes to display.', 'empty'));
+  entries.forEach(e => {
+    const card = document.createElement('article');
+    card.append(node('p', `${e.age_group} years · ${e.category} · ${e.status}`, 'race-meta'), node('h3', e.name));
+    const elapsed = e.status === 'finished' ? e.total_ms : e.started_ms ? Date.now() - e.started_ms : 0;
+    card.append(node('div', clock(elapsed), 'clock'));
+    card.append(node('p', `${e.completed} / ${e.stages.length} stages complete`, 'muted'));
+    if (e.status !== 'finished') card.append(node('p', `Next: ${e.stages[e.completed].label}`, 'stage-info'));
+    if (page === 'timing') {
+      const actions = document.createElement('div');
+      actions.className = 'race-actions';
+      if (e.status !== 'finished') {
+        const button = node('button', e.status === 'scheduled' ? 'Start race' : 'Complete stage', 'primary');
+        button.onclick = () => action(e.id, e.status === 'scheduled' ? 'start' : 'advance', button, e.completed);
+        actions.append(button);
+      }
+      if (e.completed > 0) {
+        const undo = node('button', 'Undo last stage');
+        undo.onclick = () => {
+          if (window.confirm('Undo the most recently completed stage?')) action(e.id, 'undo', undo, e.completed);
+        };
+        actions.append(undo);
+      }
+      card.append(actions);
+    }
+    if (page === 'finishers') {
+      const list = document.createElement('ol');
+      list.className = 'finish-splits';
+      e.stages.forEach(stage => list.append(node('li', `${stage.label} — ${clock(stage.duration_ms)}`)));
+      card.append(list);
+    }
+    entriesBox.append(card);
+  });
+}
+eventSelect.onchange = () => { updateEventLinks(); refresh().catch(showError); };
+if (page === 'setup') {
+  document.getElementById('age').onchange = preview;
+  document.getElementById('category').onchange = preview;
+  document.getElementById('event-form').onsubmit = async event => {
+    event.preventDefault();
+    try {
+      const created = await api('/api/hyrox/youngstars/events', {name:document.getElementById('event-name').value, event_date:document.getElementById('event-date').value});
+      event.target.reset(); errorBox.textContent = ''; await loadEvents(created.id);
+    } catch (error) { showError(error); }
+  };
+  document.getElementById('entry-form').onsubmit = async event => {
+    event.preventDefault();
+    try {
+      if (!/^\d+$/.test(eventSelect.value)) throw new Error('Create an event first.');
+      await api(`/api/hyrox/youngstars/events/${eventSelect.value}/entries`, {name:document.getElementById('name').value, age_group:document.getElementById('age').value, category:document.getElementById('category').value});
+      document.getElementById('name').value = ''; errorBox.textContent = ''; await refresh();
+    } catch (error) { showError(error); }
+  };
+  api('/api/hyrox/youngstars/courses').then(data => { courses = data; preview(); }).catch(showError);
+}
+loadEvents(new URLSearchParams(location.search).get('event')).catch(showError);
+if (page !== 'setup') setInterval(() => { if (!busy) refresh().catch(showError); }, 2000);
+</script>
+</body>
+</html>

@@ -678,6 +678,8 @@ def test_teamup_api_v2_sync_and_webhooks(client):
     assert "initialEntryData" in judge_html
     assert "toggleFocusLock" in judge_html
     assert "handleFastTap" in judge_html
+    assert "Judging &amp; Athlete Briefing — Iron Works" in judge_html
+
     idx_clocks = judge_html.index('class="clocks-grid"')
     idx_slider = judge_html.index('id="start-slider-wrap"')
     idx_btn = judge_html.index('id="primary-action-btn"')
@@ -718,6 +720,107 @@ def test_teamup_api_v2_sync_and_webhooks(client):
     sl_resp = client.get("/hyrox/start-list")
     assert sl_resp.status_code == 200
     assert "start-list-capture-card" in sl_resp.get_data(as_text=True)
+
+
+def test_open_slots_allow_both_divisions_on_either_day_without_changing_existing_entries(client, app):
+    event = client.post("/api/hyrox/events", json={
+        "name": "Small sim", "event_date": "2026-12-19", "end_date": "2026-12-20",
+        "num_days": 2, "num_waves": 0,
+    }).get_json()
+    event_id = event["id"]
+    response = client.post(f"/api/hyrox/events/{event_id}/open-slots", json={"interval_mins": 5})
+    assert response.status_code == 201
+    state = client.get(f"/api/hyrox/events/{event_id}/state").get_json()
+    heats = state["heats"]
+    for day in (1, 2):
+        day_heats = [h for h in heats if h["day_number"] == day]
+        assert len(day_heats) == 97
+        assert day_heats[0]["start_time"] == "08:00"
+        assert day_heats[-1]["start_time"] == "16:00"
+        assert all(not h["division_block"] for h in day_heats)
+
+    noon = next(h for h in heats if h["day_number"] == 1 and h["start_time"] == "12:00")
+    assert noon["max_lanes"] >= 2
+    for name, division in (("Runner One", "men_open"), ("Runner Two", "women_open")):
+        entry = client.post(f"/api/hyrox/events/{event_id}/entries", json={
+            "display_name": name, "division": division, "heat_id": noon["id"],
+        })
+        assert entry.status_code == 201
+        assert entry.get_json()["heat_id"] == noon["id"]
+
+    again = client.post(f"/api/hyrox/events/{event_id}/open-slots", json={"interval_mins": 5})
+    assert again.get_json()["created_count"] == 0
+    after = client.get(f"/api/hyrox/events/{event_id}/state").get_json()
+    assert len(after["heats"]) == len(heats)
+    assert len([e for e in after["entries"] if e["heat_id"] == noon["id"]]) == 2
+    assert after["event"]["name"] == "Small sim"
+
+    from database import get_db
+    from hyrox import _assign_weekend_group_slot
+    with app.app_context():
+        mapped = {"display_name": "Runner Two", "division": "women_open"}
+        _assign_weekend_group_slot(get_db(), event_id, mapped)
+        assert mapped["heat_id"] == noon["id"]
+
+
+def test_open_slots_single_day_and_invalid_interval(client):
+    event = client.post("/api/hyrox/events", json={
+        "name": "One day", "event_date": "2026-12-19", "num_days": 1,
+        "num_waves": 1, "first_wave_time": "12:00",
+    }).get_json()
+    url = f"/api/hyrox/events/{event['id']}/open-slots"
+    assert client.post(url, json={"interval_mins": 0}).status_code == 400
+    before = client.get(f"/api/hyrox/events/{event['id']}/state").get_json()["heats"]
+    response = client.post(url, json={"interval_mins": 5})
+    assert response.status_code == 201
+    slots = client.get(f"/api/hyrox/events/{event['id']}/state").get_json()["heats"]
+    assert len(slots) == 97
+    assert all(slot["day_number"] == 1 for slot in slots)
+    assert next(slot for slot in slots if slot["start_time"] == "12:00")["id"] == before[0]["id"]
+
+
+def test_custom_slot_windows_feb_2026_sim_and_auto_bibs(client):
+    """Test custom 2-day event slot windows, loading the Feb 7-8 2026 Sim (72 entries), and auto-bibs."""
+    # 1. Custom 2 full days (08:00-17:00 @ 30m interval = 19 slots per day = 38 heats total)
+    full_days_resp = client.post(
+        "/api/hyrox/events/setup-weekend",
+        json={
+            "name": "CS Fitness Glasgow 2-Day Sim",
+            "saturday_date": "2026-10-10",
+            "sunday_date": "2026-10-11",
+            "day1_start": "08:00",
+            "day1_end": "17:00",
+            "day2_start": "08:00",
+            "day2_end": "17:00",
+            "interval_mins": 30,
+            "sync_teamup": False,
+        },
+    )
+    assert full_days_resp.status_code in (200, 201)
+    fd_data = full_days_resp.get_json()
+    assert fd_data["ok"] is True
+    assert fd_data["heats_total_count"] == 38
+    slots = client.get(f"/api/hyrox/events/{fd_data['event']['id']}/state").get_json()["heats"]
+    assert all(not slot["division_block"] and slot["max_lanes"] == 2 for slot in slots)
+
+    # 2. Load the real Feb 7-8, 2026 HYROX Sim roster (72 entries: 36 Sat + 36 Sun)
+    feb_resp = client.post("/api/hyrox/events/load-feb-2026-sim")
+    assert feb_resp.status_code in (200, 201)
+    feb_data = feb_resp.get_json()
+    assert feb_data["ok"] is True
+    assert feb_data["entries_count"] == 72
+    feb_ev_id = feb_data["event"]["id"]
+
+    feb_state = client.get(f"/api/hyrox/events/{feb_ev_id}/state").get_json()
+    assert len(feb_state["entries"]) == 72
+    assert "Iron Works (Aesthetics room)" in feb_state["judging_briefing"]
+    own_judges = [e for e in feb_state["entries"] if e["volunteer_name"] == "Own Judge"]
+    assert len(own_judges) == 5
+
+    # 3. Auto-number bibs per category block
+    bib_resp = client.post(f"/api/hyrox/events/{feb_ev_id}/auto-bibs")
+    assert bib_resp.status_code == 200
+    assert bib_resp.get_json()["updated_count"] == 72
 
 
 def test_weekend_sat28_sun29_four_group_signups_and_setup(client):
@@ -1412,7 +1515,7 @@ def test_spreadsheet_athlete_partner_dob_equipment_rigs_and_footer(client):
         assert expected in admin_html
 
     # Verify footer & consistent hub across app routes
-    for route in ("/", "/hyrox/judge", "/hyrox/tv", "/hyrox/tv/finisher", "/display"):
+    for route in ("/", "/hyrox/judge", "/hyrox/tv", "/hyrox/tv/finisher", "/hyrox/signup", "/display"):
         r = client.get(route)
         assert r.status_code == 200
         html = r.get_data(as_text=True)
@@ -1420,15 +1523,560 @@ def test_spreadsheet_athlete_partner_dob_equipment_rigs_and_footer(client):
         assert "taylorfitness.co.uk" in html
 
 
+def test_progressive_signup_flow(client):
+    events = client.get("/api/hyrox/events").get_json()
+    ev_id = events[0]["id"]
+
+    # 1. Create a basic TeamUp-synced entry where we know the athlete's name, but no email/partner/expected time yet
+    create_res = client.post(
+        f"/api/hyrox/events/{ev_id}/entries",
+        json={
+            "display_name": "Kieran Boyle",
+            "division": "men_open",
+        },
+    )
+    assert create_res.status_code == 201
+    base_entry = create_res.get_json()
+    entry_id = base_entry["id"]
+
+    # 2. Lookup by entry_id confirms we know who it is signing up and flags missing TeamUp email
+    lookup_res = client.get(f"/api/hyrox/signup/lookup?entry_id={entry_id}&event_id={ev_id}")
+    assert lookup_res.status_code == 200
+    lookup_data = lookup_res.get_json()
+    assert lookup_data["found"] is True
+    assert lookup_data["has_teamup_email"] is False
+    assert lookup_data["entry"]["display_name"] == "Kieran Boyle"
+
+    # 3. Progressive Sign-Up: update existing TeamUp booking as Partner + Mixed + Open + Age Category + Expected/PB + Partner Name/Email
+    signup_res = client.post(
+        "/api/hyrox/signup",
+        json={
+            "event_id": ev_id,
+            "entry_id": entry_id,
+            "email": "kieran.boyle@example.com",
+            "format_type": "partner",
+            "gender_type": "mixed",
+            "weight_tier": "open",
+            "age_category": "35-39",
+            "expected_time": "1:14:00",
+            "hyrox_pb": "1:18:30",
+            "partner_first_name": "Sarah",
+            "partner_last_name": "Boyle",
+            "partner_email": "sarah.boyle@example.com",
+        },
+    )
+    assert signup_res.status_code == 200
+    saved = signup_res.get_json()["entry"]
+    assert saved["display_name"] == "Kieran Boyle"
+    assert saved["email"] == "kieran.boyle@example.com"
+    assert saved["division"] == "mixed_doubles"
+    assert saved["format_type"] == "partner"
+    assert saved["gender_type"] == "mixed"
+    assert saved["weight_tier"] == "open"
+    assert saved["age_category"] == "35-39"
+    assert saved["expected_time"] == "1:14:00"
+    assert saved["hyrox_pb"] == "1:18:30"
+    assert saved["partner_name"] == "Sarah Boyle"
+    assert saved["partner_email"] == "sarah.boyle@example.com"
+
+    # 4. Progressive Sign-Up: switch to Solo + Male + Pro -> automatically clears partner details & resolves men_pro
+    solo_res = client.post(
+        "/api/hyrox/signup",
+        json={
+            "event_id": ev_id,
+            "entry_id": entry_id,
+            "format_type": "solo",
+            "gender_type": "male",
+            "weight_tier": "pro",
+            "age_category": "35-39",
+            "expected_time": "1:08:00",
+        },
+    )
+    assert solo_res.status_code == 200
+    solo_saved = solo_res.get_json()["entry"]
+    assert solo_saved["division"] == "men_pro"
+    assert solo_saved["format_type"] == "solo"
+    assert solo_saved["gender_type"] == "male"
+    assert solo_saved["weight_tier"] == "pro"
+    assert solo_saved["partner_name"] == ""
+    assert solo_saved["partner_email"] == ""
+    assert solo_saved["expected_time"] == "1:08:00"
 
 
+def test_teamup_setup_and_update_solo_doubles_forms_and_sync(client, monkeypatch):
+    """
+    Verify:
+      1. POST /api/hyrox/teamup/forms/setup-solo-doubles updates existing TeamUp forms and creates separate
+         Solo (Male/Female + Open/Pro + Age Category + Expected Time/PB) and
+         Doubles (Male/Female/Mixed + Open/Pro + Age Category + Partner Name/Email/Age + Expected Time/PB) forms.
+      2. Syncing TeamUp attendances with CustomerFieldValues from the Solo and Doubles forms maps all fields accurately.
+    """
+    import hyrox as hyrox_mod
+
+    state = {
+        "offering_types": [
+            {"id": 334692, "name": "Hyrox simulation solo"},
+            {"id": 334693, "name": "Hyrox simulation double"},
+        ],
+        "fields": [
+            {
+                "id": 501,
+                "label": "select category",
+                "full_text": "select category",
+                "type": "choice",
+                "forms": [901],
+                "choices": [
+                    {"id": 1, "value": "Female Open Solo"},
+                    {"id": 2, "value": "Female pro solo"},
+                    {"id": 3, "value": "rela"},
+                ],
+            },
+            {
+                "id": 502,
+                "label": "Full name/names if doubles",
+                "full_text": "Full name/names if doubles",
+                "type": "short_text",
+                "forms": [901],
+            },
+            {
+                "id": 503,
+                "label": "Please provide email address for all athletes",
+                "full_text": "Please provide email address for all athletes",
+                "type": "short_text",
+                "forms": [901],
+            },
+            {
+                "id": 504,
+                "label": "What time do you expect to finish in",
+                "full_text": "What time do you expect to finish in",
+                "type": "short_text",
+                "forms": [901],
+            },
+            {
+                "id": 505,
+                "label": "If competed in Hyrox please let us know your most recent time",
+                "full_text": "If competed in Hyrox please let us know your most recent time",
+                "type": "short_text",
+                "forms": [901],
+            },
+        ],
+        "forms": [
+            {
+                "id": 901,
+                "name": "Sign Up Form",
+                "offering_types": [],
+                "fields": [501, 502, 503, 504, 505],
+            }
+        ],
+        "next_field_id": 506,
+        "next_form_id": 902,
+    }
+
+    def fake_request(self, method, path, params=None, json_body=None, include_provider=True):
+        if method == "GET" and path == "/offering_types":
+            return {"results": state["offering_types"]}
+        if method == "GET" and path == "/customer_fields":
+            return {"results": state["fields"]}
+        if method == "POST" and path == "/customer_fields":
+            fid = state["next_field_id"]
+            state["next_field_id"] += 1
+            created = dict(json_body or {}, id=fid)
+            state["fields"].append(created)
+            return created
+        if method == "PATCH" and path.startswith("/customer_fields/"):
+            fid = int(path.rsplit("/", 1)[-1])
+            for f in state["fields"]:
+                if f["id"] == fid:
+                    f.update(json_body or {})
+                    return f
+        if method == "GET" and path == "/customer_forms":
+            return {"results": state["forms"]}
+        if method == "POST" and path == "/customer_forms":
+            fmid = state["next_form_id"]
+            state["next_form_id"] += 1
+            created = dict(json_body or {}, id=fmid)
+            state["forms"].append(created)
+            return created
+        if method == "PATCH" and path.startswith("/customer_forms/"):
+            fmid = int(path.rsplit("/", 1)[-1])
+            for fm in state["forms"]:
+                if fm["id"] == fmid:
+                    fm.update(json_body or {})
+                    return fm
+        return {}
+
+    monkeypatch.setattr(hyrox_mod.TeamUpClient, "request", fake_request)
+
+    res = client.post(
+        "/api/hyrox/teamup/forms/setup-solo-doubles",
+        json={
+            "api_token": "test-token-for-forms",
+            "provider_id": "13050192",
+            "update_existing": True,
+        },
+    )
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["ok"] is True
+
+    # Existing form #901 was updated in-place for Solo, and #902 created for Doubles
+    assert body["solo_form"]["id"] == 901
+    assert body["solo_form"]["action"] == "updated"
+    assert body["solo_form"]["offering_type_id"] == 334692
+    assert len(body["solo_form"]["field_ids"]) == 4
+    assert body["solo_form"]["fields"] == [
+        "HYROX Solo Category (Male / Female)",
+        "HYROX Weight Division (Open / Pro)",
+        "HYROX Age Category",
+        "Expected Finish Time or HYROX PB",
+    ]
+    # Solo category choices are strictly Male / Female (no Mixed) and updated legacy field #501 in-place
+    solo_cat_field_def = next(f for f in state["fields"] if f["label"] == "HYROX Solo Category")
+    assert solo_cat_field_def["id"] == 501
+    assert [c["value"] for c in solo_cat_field_def["choices"]] == ["Male", "Female"]
+    # Redundant legacy time field #505 was detached from both forms
+    detached_fld = next(f for f in state["fields"] if f["id"] == 505)
+    assert detached_fld["forms"] == []
+    assert 505 in body["detached_legacy_field_ids"]
+
+    assert body["doubles_form"]["id"] == 902
+    assert body["doubles_form"]["action"] == "created"
+    assert body["doubles_form"]["offering_type_id"] == 334693
+    assert len(body["doubles_form"]["field_ids"]) == 7
+    assert body["doubles_form"]["fields"] == [
+        "HYROX Doubles Category (Male / Female / Mixed)",
+        "HYROX Weight Division (Open / Pro)",
+        "HYROX Age Category",
+        "Partner Full Name",
+        "Partner Email Address",
+        "Partner Age Category",
+        "Expected Finish Time or HYROX PB",
+    ]
+    doubles_cat_field_def = next(f for f in state["fields"] if f["label"] == "HYROX Doubles Category")
+    assert [c["value"] for c in doubles_cat_field_def["choices"]] == ["Male", "Female", "Mixed"]
+
+    # Verify syncing TeamUp attendances populated from the Solo Form & Doubles Form
+    events_res = client.get("/api/hyrox/events")
+    ev_id = events_res.get_json()[0]["id"]
+
+    sync_res = client.post(
+        f"/api/hyrox/events/{ev_id}/sync-teamup",
+        json={
+            "attendances": [
+                {
+                    "id": 88001,
+                    "status": "registered",
+                    "event": {
+                        "id": 113355222,
+                        "name": "Hyrox simulation solo",
+                        "starts_at": "2026-12-25T08:00:00Z",
+                    },
+                    "customer": {
+                        "id": 77001,
+                        "first_name": "Hannah",
+                        "last_name": "Reid",
+                        "email": "hannah.reid@example.com",
+                        "fields": [
+                            {"field": {"label": "HYROX Solo Category"}, "choice": {"value": "Female"}},
+                            {"field": {"label": "HYROX Weight Division"}, "choice": {"value": "Pro"}},
+                            {"field": {"label": "HYROX Age Category"}, "choice": {"value": "30-34"}},
+                            {"field": {"label": "Expected Finish Time or HYROX PB"}, "value": "1:11:30"},
+                        ],
+                    },
+                },
+                {
+                    "id": 88002,
+                    "status": "registered",
+                    "event": {
+                        "id": 113355192,
+                        "name": "Hyrox simulation double",
+                        "starts_at": "2026-12-25T09:00:00Z",
+                    },
+                    "customer": {
+                        "id": 77002,
+                        "first_name": "Jamie",
+                        "last_name": "Stewart",
+                        "email": "jamie.stewart@example.com",
+                        "fields": [
+                            {"field": {"label": "HYROX Doubles Category"}, "choice": {"value": "Mixed"}},
+                            {"field": {"label": "HYROX Weight Division"}, "choice": {"value": "Open"}},
+                            {"field": {"label": "HYROX Age Category"}, "choice": {"value": "35-39"}},
+                            {"field": {"label": "Partner Full Name"}, "value": "Sheryl Ferguson"},
+                            {"field": {"label": "Partner Email Address"}, "value": "sheryl@example.com"},
+                            {"field": {"label": "Partner Age Category"}, "choice": {"value": "35-39"}},
+                            {"field": {"label": "Expected Finish Time or HYROX PB"}, "value": "PB 1:06:15"},
+                        ],
+                    },
+                },
+            ]
+        },
+    )
+    assert sync_res.status_code == 200
+    synced_entries = {e["display_name"]: e for e in sync_res.get_json()["entries"]}
+
+    hannah = synced_entries["Hannah Reid"]
+    assert hannah["division"] == "women_pro"
+    assert hannah["age_category"] == "30-34"
+    assert hannah["expected_time"] == "1:11:30"
+
+    jamie = synced_entries["Jamie Stewart"]
+    assert jamie["division"] == "mixed_doubles"
+    assert jamie["age_category"] == "35-39"
+    assert jamie["partner_name"] == "Sheryl Ferguson"
+    assert jamie["partner_email"] == "sheryl@example.com"
+    assert jamie["expected_time"] == "PB 1:06:15"
+    assert jamie["hyrox_pb"] == "PB 1:06:15"
 
 
+def test_doubles_checkin_uses_one_tag(client):
+    event_id = client.get("/api/hyrox/events").get_json()[0]["id"]
+    entry = client.post(f"/api/hyrox/events/{event_id}/entries", json={
+        "display_name": "A", "division": "mixed_doubles", "partner_name": "B",
+    }).get_json()
+    response = client.post(f"/api/hyrox/entries/{entry['id']}/rfid-assign", json={
+        "rfid_epc": "ABC123", "partner_rfid_epc": "DEF456",
+    })
+    assert response.status_code == 400
+    html = client.get("/hyrox/admin").get_data(as_text=True)
+    assert "Doubles teams use one tag" in html
+    assert 'id="rfid-partner"' not in html
 
 
+def test_existing_partner_tag_is_retained_until_checkin_updates_it(client):
+    event_id = client.get("/api/hyrox/events").get_json()[0]["id"]
+    entry = client.post(f"/api/hyrox/events/{event_id}/entries", json={
+        "display_name": "A", "division": "mixed_doubles", "partner_name": "B",
+        "partner_rfid_epc": "OLDTAG",
+    }).get_json()
+    assert entry["partner_rfid_epc"] == "OLDTAG"
+    response = client.post(f"/api/hyrox/entries/{entry['id']}/rfid-assign", json={
+        "rfid_epc": "OLDTAG", "partner_rfid_epc": "",
+    })
+    assert response.status_code == 200
+    assert response.get_json()["entry"]["rfid_epc"] == "OLDTAG"
+    assert response.get_json()["entry"]["partner_rfid_epc"] == ""
 
 
+def test_rfid_checkin_assignment_and_duplicate_protection(client):
+    event_id = client.get("/api/hyrox/events").get_json()[0]["id"]
+    def create(name):
+        return client.post(f"/api/hyrox/events/{event_id}/entries", json={
+            "display_name": name, "division": "mixed_doubles", "partner_name": "Partner",
+        }).get_json()["id"]
+
+    first, second = create("First Racer"), create("Second Racer")
+    response = client.post(f"/api/hyrox/entries/{first}/rfid-assign", json={
+        "rfid_epc": " abc123 ",
+    })
+    assert response.status_code == 200
+    assert response.get_json()["entry"]["rfid_epc"] == "ABC123"
+    duplicate = client.post(f"/api/hyrox/entries/{second}/rfid-assign", json={"rfid_epc": "abc123"})
+    assert duplicate.status_code == 409
+    assert client.post(f"/api/hyrox/entries/{first}/rfid-assign", json={
+        "rfid_epc": "",
+    }).status_code == 200
+    assert client.post(f"/api/hyrox/entries/{second}/rfid-assign", json={"rfid_epc": "abc123"}).status_code == 200
+    crossing = client.post("/api/hyrox/rfid/ingest", json={
+        "event_id": event_id, "epc": "abc123", "antenna_port": 1, "timestamp_ms": 1760000000000,
+    })
+    assert crossing.status_code == 200
+    assert crossing.get_json()["entry"]["id"] == second
+    assert crossing.get_json()["action"] == "started"
 
 
+def test_rfid_17_crossings_full_race_and_projected_times(client):
+    """Verify 2-mat UHF RFID state machine: 9 OUT (Port 1) + 8 IN (Port 2) = 17 crossings -> 16 splits + projected times."""
+    events_res = client.get("/api/hyrox/events")
+    ev_id = events_res.get_json()[0]["id"]
 
+    create_res = client.post(
+        f"/api/hyrox/events/{ev_id}/entries",
+        json={
+            "display_name": "RFID Solo Racer",
+            "partner_name": "RFID Partner",
+            "division": "mixed_doubles",
+            "age_category": "30-34",
+            "expected_time": "1:12:00",
+            "rfid_epc": "E280117000000201",
+            "partner_rfid_epc": "E280117000000202",
+        },
+    )
+    assert create_res.status_code == 201
+    entry = create_res.get_json()
+    entry_id = entry["id"]
+    assert entry["rfid_epc"] == "E280117000000201"
+    assert entry["partner_rfid_epc"] == "E280117000000202"
+    assert entry["next_expected_gate"] == "OUT"
+    assert entry["next_expected_port"] == 1
+    assert entry["next_crossing_number"] == 1
+    assert entry["projected_total_ms"] == 72 * 60 * 1000
+
+    t0 = 1_760_000_000_000
+    # Crossing #1: Port 1 (OUT) starts Race & Run 1
+    r1 = client.post(
+        "/api/hyrox/rfid/ingest",
+        json={
+            "event_id": ev_id,
+            "epc": "E280117000000201",
+            "antenna_port": 1,
+            "peak_rssi": -46.5,
+            "timestamp_ms": t0,
+        },
+    )
+    assert r1.status_code == 200
+    res1 = r1.get_json()
+    assert res1["status"] == "accepted"
+    assert res1["action"] == "started"
+    assert res1["entry"]["out_reads_count"] == 1
+    assert res1["entry"]["in_reads_count"] == 0
+
+    # Doubles partner crosses Port 1 (OUT) 2.5 seconds later -> debounced!
+    r_partner_debounce = client.post(
+        "/api/hyrox/rfid/ingest",
+        json={
+            "event_id": ev_id,
+            "epc": "E280117000000202",
+            "antenna_port": 1,
+            "peak_rssi": -49.0,
+            "timestamp_ms": t0 + 2500,
+        },
+    )
+    assert r_partner_debounce.get_json()["status"] == "debounced"
+
+    # Crossing IN mat too early (e.g. 45s into Run 1, min run is 3:00 = 180s) -> rejected as too_fast
+    r_too_fast = client.post(
+        "/api/hyrox/rfid/ingest",
+        json={
+            "event_id": ev_id,
+            "epc": "E280117000000201",
+            "antenna_port": 2,
+            "peak_rssi": -51.0,
+            "timestamp_ms": t0 + 45_000,
+        },
+    )
+    assert r_too_fast.get_json()["status"] == "too_fast"
+
+    # Now run all remaining 16 crossings (#2 .. #17): alternating IN (Port 2) and OUT (Port 1)
+    cursor_ms = t0
+    for split_idx in range(1, 17):
+        is_run = split_idx % 2 == 1
+        dur_ms = 270_000 if is_run else 150_000  # 4:30 run, 2:30 station -> 56:00 total
+        cursor_ms += dur_ms
+        port = 2 if is_run else 1
+        # Alternate between primary athlete chip and partner chip to prove doubles chip support
+        epc_to_use = "E280117000000201" if split_idx % 2 == 1 else "E280117000000202"
+        resp = client.post(
+            "/api/hyrox/rfid/ingest",
+            json={
+                "event_id": ev_id,
+                "epc": epc_to_use,
+                "antenna_port": port,
+                "peak_rssi": -48.0,
+                "timestamp_ms": cursor_ms,
+            },
+        )
+        assert resp.status_code == 200
+        res_item = resp.get_json()
+        if split_idx < 16:
+            assert res_item["status"] == "accepted"
+            assert res_item["action"] == "split_completed"
+            assert res_item["completed_split_index"] == split_idx
+            assert res_item["duration_ms"] == dur_ms
+            # Check mid-race projected finish time after 4 splits
+            if split_idx == 4:
+                mid_entry = res_item["entry"]
+                assert mid_entry["completed_splits"] == 4
+                assert mid_entry["next_expected_gate"] == "IN"
+                assert mid_entry["next_expected_port"] == 2
+                # Projected blends observed splits with expected_time (1:12:00) during early splits
+                assert mid_entry["projected_total_ms"] > 0
+                assert mid_entry["projected_total_formatted"] != "--:--"
+        else:
+            assert res_item["status"] == "accepted"
+            assert res_item["action"] == "finished"
+            assert res_item["completed_split_index"] == 16
+            final_entry = res_item["entry"]
+            assert final_entry["status"] == "finished"
+            assert final_entry["out_reads_count"] == 9
+            assert final_entry["in_reads_count"] == 8
+            assert final_entry["total_rfid_reads"] == 17
+            assert final_entry["rfid_completeness_label"] == "9/9 OUT · 8/8 IN"
+            assert final_entry["total_ms"] == 8 * 270_000 + 8 * 150_000
+            assert final_entry["next_expected_gate"] == "DONE"
+
+
+def test_rfid_missed_read_auto_recovery_and_flagging(client):
+    """Verify missed IN mat read is auto-recovered when athlete hits OUT mat after enough time for Run + Station."""
+    events_res = client.get("/api/hyrox/events")
+    ev_id = events_res.get_json()[0]["id"]
+
+    create_res = client.post(
+        f"/api/hyrox/events/{ev_id}/entries",
+        json={
+            "display_name": "Missed Mat Athlete",
+            "division": "men_open",
+            "rfid_epc": "E280117000000999",
+        },
+    )
+    entry_id = create_res.get_json()["id"]
+    t0 = 1_760_100_000_000
+
+    # 1. Start on OUT mat (Port 1)
+    client.post(
+        "/api/hyrox/rfid/ingest",
+        json={"event_id": ev_id, "epc": "E280117000000999", "antenna_port": 1, "timestamp_ms": t0},
+    )
+
+    # 2. Athlete misses IN mat after Run 1, completes SkiErg, and crosses OUT mat (Port 1) 7m00s (420,000ms) later
+    r_recover = client.post(
+        "/api/hyrox/rfid/ingest",
+        json={
+            "event_id": ev_id,
+            "epc": "E280117000000999",
+            "antenna_port": 1,
+            "timestamp_ms": t0 + 420_000,
+        },
+    )
+    assert r_recover.status_code == 200
+    result = r_recover.get_json()
+    assert result["status"] == "missed_read_recovered"
+    assert result["estimated_split_indices"] == [1, 2]
+    assert result["completed_split_index"] == 2
+
+    updated_entry = result["entry"]
+    assert updated_entry["rfid_flagged"] is True
+    assert "Missed IN read" in updated_entry["rfid_flag_reason"]
+    assert updated_entry["completed_splits"] == 2
+    assert updated_entry["out_reads_count"] == 2
+    assert updated_entry["in_reads_count"] == 0
+
+    # Check RFID status monitor endpoint
+    status_res = client.get(f"/api/hyrox/events/{ev_id}/rfid/status")
+    assert status_res.status_code == 200
+    status_data = status_res.get_json()
+    assert any(f["id"] == entry_id for f in status_data["flagged_entries"])
+
+
+def test_pi_agent_peak_rssi_window_detector():
+    """Verify Raspberry Pi PeakRssiCrossingDetector picks strongest RSSI timestamp and debounces same gate."""
+    import rfid_pi_agent
+
+    detector = rfid_pi_agent.PeakRssiCrossingDetector(window_ms=2500, same_gate_debounce_ms=12000)
+    # Burst of 4 reads as athlete approaches, crosses center of mat, and leaves Port 2 (IN)
+    assert detector.ingest_raw_read("E280117000000555", 2, -64.0, 1000) == []
+    assert detector.ingest_raw_read("E280117000000555", 2, -45.2, 1650) == []  # Peak RSSI at 1650ms
+    assert detector.ingest_raw_read("E280117000000555", 2, -58.0, 2200) == []
+
+    # Flush after window_ms (last read at 2200ms + 2500ms window -> ready at 4800ms)
+    emitted = detector.flush_expired(now_ms=4800)
+    assert len(emitted) == 1
+    assert emitted[0]["epc"] == "E280117000000555"
+    assert emitted[0]["gate"] == "IN"
+    assert emitted[0]["timestamp_ms"] == 1650
+    assert emitted[0]["peak_rssi"] == -45.2
+    assert emitted[0]["read_count"] == 3
+
+    # Athlete stands near mat at t=6000ms (within 12s debounce of 1650ms) -> ignored
+    assert detector.ingest_raw_read("E280117000000555", 2, -50.0, 6000) == []
+    assert detector.flush_expired(now_ms=9500) == []
 
