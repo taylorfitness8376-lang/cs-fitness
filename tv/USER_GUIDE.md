@@ -60,10 +60,9 @@ If the PC restarts overnight, the app starts itself automatically (Windows Servi
 
 ### Christmas week 2026
 
-The main gym TV has subtle edge snowfall, a small Santa hat and light snow cap on the header logo
-and red accents from 18–27 December
-(Europe/London), then automatically returns to normal. Reduced-motion settings
-use still snow dots. Refresh an already-open TV browser once after deployment.
+The main gym TV has a Santa hat as wide as the logo image box, with red accents
+and no snow, from 18–31 December (Europe/London). It automatically returns to
+normal on 1 January. Refresh an already-open TV browser once after deployment.
 
 The 21–25 December programme keeps Monday/Wednesday strength volume steady.
 Only increase load by the smallest available increment after completing the

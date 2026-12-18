@@ -17,6 +17,8 @@
                    justify-content: center; width: 12%; border-right: 3px solid #3DFF4F; }
     .header-logo img { height: 6.5vw; width: 6.5vw; object-fit: contain;
                        filter: drop-shadow(0 0 0.8vw #3DFF4Faa); }
+    .logo-mark { display: block; position: relative; width: 6.5vw; height: 6.5vw; }
+    .logo-mark img { display: block; }
     .header-title { background: #3DFF4F; flex: 1; display: flex; align-items: center;
                     padding: 1.5% 3%; justify-content: space-between; }
     .session-title { font-family: 'Barlow Condensed', sans-serif; font-style: italic;
@@ -79,26 +81,15 @@
     .conn-dot { width: 0.5vw; height: 0.5vw; border-radius: 50%; background: #3DFF4F; }
     .conn-badge.offline { color: #ffb347; border-color: #664400; }
     .conn-badge.offline .conn-dot { background: #ffb347; }
-    .festive-snow { display: none; position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; }
-    .christmas-theme .festive-snow { display: block; }
     .christmas-theme .header { border-bottom: 3px solid #d84444; }
-    .christmas-theme .header-logo { position: relative; box-shadow: inset 0 3px #d84444; }
-    .christmas-theme .header-logo::after { content: ""; position: absolute; pointer-events: none;
-      left: 50%; top: calc(50% - 3.25vw); width: 6.6vw; height: 0.45vw;
-      background: #f5fbff; border-radius: 45% 55% 35% 45% / 65% 80% 35% 50%;
-      transform: translate(-50%, -30%) rotate(-4deg); box-shadow: 0 0.08vw 0.2vw #dcefff66; }
+    .christmas-theme .header-logo { box-shadow: inset 0 3px #d84444; }
+    .christmas-theme .logo-mark { margin-top: 4.4vw; }
     .santa-hat { display: none; position: absolute; pointer-events: none; z-index: 1;
-      width: 5vw; height: 3.6vw; left: 50%; top: calc(50% - 6.25vw);
-      transform: translateX(-35%) rotate(10deg); }
+      width: 100%; height: auto; left: 0; bottom: calc(100% - 0.25vw); }
     .christmas-theme .santa-hat { display: block; }
-    .snowflake { position: absolute; top: -12px; width: 5px; height: 5px; border-radius: 50%; background: #fff; opacity: 0.45;
-                 animation: snowfall var(--fall-time) linear infinite; animation-delay: var(--fall-delay); }
-    @keyframes snowfall { to { transform: translateY(105vh); } }
-    @media (prefers-reduced-motion: reduce) { .snowflake { animation: none; top: var(--rest-top); } }
   </style>
 </head>
 <body>
-  <div class="festive-snow" id="festive-snow" aria-hidden="true"></div>
   <div id="root"></div>
   <div class="conn-badge" id="conn-badge" style="opacity:0.45">
     <span class="conn-dot"></span>
@@ -118,13 +109,15 @@
       return `
         <div class="header">
           <div class="header-logo">
-            <img src="/static/logo.jpg" alt="CS Fitness" />
-            <svg class="santa-hat" viewBox="0 0 100 72" aria-hidden="true" focusable="false">
-              <path d="M10 56 C15 28 35 4 54 8 C72 12 77 30 88 34 L80 42 C68 40 62 29 59 26 C51 35 49 48 48 56 Z" fill="#d84444"/>
-              <path d="M17 53 C24 31 39 15 52 13 C38 26 34 41 33 54 Z" fill="#ed6660"/>
-              <rect x="7" y="51" width="48" height="14" rx="7" fill="#f5fbff"/>
-              <circle cx="86" cy="39" r="9" fill="#f5fbff"/>
-            </svg>
+            <span class="logo-mark">
+              <img src="/static/logo.jpg" alt="CS Fitness" />
+              <svg class="santa-hat" viewBox="0 0 100 72" aria-hidden="true" focusable="false">
+                <path d="M5 61 C9 34 28 5 51 5 C73 4 78 25 88 32 L91 41 L81 45 C70 40 69 29 61 25 C63 42 73 50 81 61 Z" fill="#d84444"/>
+                <path d="M13 59 C21 34 37 13 51 10 C37 28 33 45 34 60 Z" fill="#ed6660"/>
+                <rect x="0" y="57" width="100" height="15" rx="7" fill="#f5fbff"/>
+                <circle cx="90" cy="39" r="9" fill="#f5fbff"/>
+              </svg>
+            </span>
           </div>
           <div class="header-title">
             <div class="session-title">${esc(titleText)}</div>
@@ -302,21 +295,8 @@
           timeZone: "Europe/London", day: "2-digit", month: "2-digit", year: "numeric"
         }).split("/");
         const date = parts[2] + "-" + parts[1] + "-" + parts[0];
-        const active = date >= "2026-12-18" && date <= "2026-12-27";
+        const active = date >= "2026-12-18" && date <= "2026-12-31";
         document.body.classList.toggle("christmas-theme", active);
-        const snow = document.getElementById("festive-snow");
-        if (active && !snow.children.length) {
-          for (let i = 0; i < 20; i++) {
-            const flake = document.createElement("span");
-            flake.className = "snowflake";
-            // Keep the snowfall at the edges, clear of workout text.
-            flake.style.left = (i % 2 ? 98 + (i % 5) * 0.3 : 0.3 + (i % 5) * 0.3) + "%";
-            flake.style.setProperty("--fall-time", (14 + i % 7) + "s");
-            flake.style.setProperty("--fall-delay", (-i * 1.7) + "s");
-            flake.style.setProperty("--rest-top", ((i * 17) % 95) + "vh");
-            snow.appendChild(flake);
-          }
-        }
       }
       updateChristmasTheme();
       setInterval(updateChristmasTheme, 60000);

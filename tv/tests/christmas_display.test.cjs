@@ -31,28 +31,33 @@ function displayAt(instant) {
   };
 }
 
-test('Christmas decoration is limited to 18–27 December 2026 in UK time', () => {
+test('Christmas decoration is limited to 18–31 December 2026 in UK time', () => {
   for (const [instant, active] of [
     ['2026-12-17T23:59:59Z', false],
     ['2026-12-18T00:00:00Z', true],
     ['2026-12-25T12:00:00Z', true],
     ['2026-12-28T00:30:00+02:00', true],
-    ['2026-12-28T00:00:00Z', false],
+    ['2026-12-28T00:00:00Z', true],
+    ['2026-12-31T23:59:59Z', true],
+    ['2027-01-01T00:30:00+02:00', true],
+    ['2027-01-01T00:00:00Z', false],
     ['2027-12-25T12:00:00Z', false],
   ]) {
     assert.equal(displayAt(instant).active(), active, instant);
   }
 });
 
-test('a TV left running turns snow on and off without reloading or duplicating flakes', () => {
+test('a TV left running turns the theme on and off without reloading or creating snow', () => {
   const display = displayAt('2026-12-17T23:59:00Z');
   assert.equal(display.flakes(), 0);
   display.advance('2026-12-18T00:00:00Z');
   assert.equal(display.active(), true);
-  assert.equal(display.flakes(), 20);
+  assert.equal(display.flakes(), 0);
   display.advance('2026-12-25T12:00:00Z');
-  assert.equal(display.flakes(), 20);
-  display.advance('2026-12-28T00:00:00Z');
+  assert.equal(display.flakes(), 0);
+  display.advance('2026-12-31T23:59:00Z');
+  assert.equal(display.active(), true);
+  display.advance('2027-01-01T00:00:00Z');
   assert.equal(display.active(), false);
 });
 
