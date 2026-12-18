@@ -47,7 +47,7 @@ test('Christmas decoration is limited to 18–31 December 2026 in UK time', () =
   }
 });
 
-test('a TV left running turns the theme on and off without reloading or creating snow', () => {
+test('a TV left running turns the theme on and off without reloading', () => {
   const display = displayAt('2026-12-17T23:59:00Z');
   assert.equal(display.flakes(), 0);
   display.advance('2026-12-18T00:00:00Z');
@@ -78,6 +78,9 @@ test('Christmas Day renders the requested greeting instead of workout or generic
     navigator: {},
   });
   assert.ok(root.innerHTML.includes('Merry Christmas ya filthy animals'));
+  assert.ok(root.innerHTML.includes('class="santa-hat"'));
+  assert.ok(root.innerHTML.includes('class="logo-snow" aria-hidden="true"'));
+  assert.equal((root.innerHTML.match(/class="logo-flake"/g) || []).length, 8);
   assert.ok(root.innerHTML.includes('No workout today.'));
   assert.ok(!root.innerHTML.includes('3.5L'));
   assert.ok(!root.innerHTML.includes('class="exercise"'));
