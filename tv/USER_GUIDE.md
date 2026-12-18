@@ -60,7 +60,7 @@ If the PC restarts overnight, the app starts itself automatically (Windows Servi
 
 ### Christmas week 2026
 
-The main gym TV has subtle edge snowfall, a light snow cap on the header logo
+The main gym TV has subtle edge snowfall, a small Santa hat and light snow cap on the header logo
 and red accents from 18–27 December
 (Europe/London), then automatically returns to normal. Reduced-motion settings
 use still snow dots. Refresh an already-open TV browser once after deployment.

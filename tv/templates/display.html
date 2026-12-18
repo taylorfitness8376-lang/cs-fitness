@@ -87,6 +87,10 @@
       left: 50%; top: calc(50% - 3.25vw); width: 6.6vw; height: 0.45vw;
       background: #f5fbff; border-radius: 45% 55% 35% 45% / 65% 80% 35% 50%;
       transform: translate(-50%, -30%) rotate(-4deg); box-shadow: 0 0.08vw 0.2vw #dcefff66; }
+    .santa-hat { display: none; position: absolute; pointer-events: none; z-index: 1;
+      width: 5vw; height: 3.6vw; left: 50%; top: calc(50% - 6.25vw);
+      transform: translateX(-35%) rotate(10deg); }
+    .christmas-theme .santa-hat { display: block; }
     .snowflake { position: absolute; top: -12px; width: 5px; height: 5px; border-radius: 50%; background: #fff; opacity: 0.45;
                  animation: snowfall var(--fall-time) linear infinite; animation-delay: var(--fall-delay); }
     @keyframes snowfall { to { transform: translateY(105vh); } }
@@ -113,7 +117,15 @@
       const time = now.toLocaleTimeString("en-GB", {hour:"2-digit",minute:"2-digit"});
       return `
         <div class="header">
-          <div class="header-logo"><img src="/static/logo.jpg" alt="CS Fitness" /></div>
+          <div class="header-logo">
+            <img src="/static/logo.jpg" alt="CS Fitness" />
+            <svg class="santa-hat" viewBox="0 0 100 72" aria-hidden="true" focusable="false">
+              <path d="M10 56 C15 28 35 4 54 8 C72 12 77 30 88 34 L80 42 C68 40 62 29 59 26 C51 35 49 48 48 56 Z" fill="#d84444"/>
+              <path d="M17 53 C24 31 39 15 52 13 C38 26 34 41 33 54 Z" fill="#ed6660"/>
+              <rect x="7" y="51" width="48" height="14" rx="7" fill="#f5fbff"/>
+              <circle cx="86" cy="39" r="9" fill="#f5fbff"/>
+            </svg>
+          </div>
           <div class="header-title">
             <div class="session-title">${esc(titleText)}</div>
             <div class="header-right">
