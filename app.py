@@ -59,6 +59,13 @@ with app.app_context():
         pass
 
 
+@app.route("/api/storage-status")
+def storage_status():
+    from database import STORAGE_STATUS
+    get_db()
+    return jsonify({k: v for k, v in STORAGE_STATUS.items() if not k.startswith("_")})
+
+
 def require_auth(f):
     from functools import wraps
     @wraps(f)

@@ -4,17 +4,51 @@ from flask import g, current_app
 
 
 _TV_SESSIONS_SYNCED = set()
+_REPO_DATA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data"))
+STORAGE_STATUS = {}
+
+
+def _resolve_db_path(configured):
+    """Return the usable DB path, recording whether it is the configured (persistent) location.
+
+    If the configured directory can't be created (e.g. no disk mounted at /data), fall back to the
+    repo's data/gym.db, which is replaced on every deploy, and log loudly so data loss isn't silent.
+    When a fresh persistent location is first used, seed it from the repo DB so no data is dropped.
+    """
+    if configured in STORAGE_STATUS.get("_checked", ()):
+        return STORAGE_STATUS["db_path"]
+    repo_db = os.path.join(_REPO_DATA_DIR, "gym.db")
+    status = {"configured_path": configured, "db_path": configured, "persistent": True, "fallback_reason": ""}
+    try:
+        os.makedirs(os.path.dirname(configured), exist_ok=True)
+        if (
+            not current_app.config.get("TESTING")
+            and not os.path.exists(configured)
+            and os.path.abspath(configured) != os.path.abspath(repo_db)
+            and os.path.exists(repo_db)
+        ):
+            import shutil
+            shutil.copy2(repo_db, configured)
+            status["seeded_from_repo"] = True
+    except OSError as exc:
+        os.makedirs(_REPO_DATA_DIR, exist_ok=True)
+        status.update(db_path=repo_db, persistent=False, fallback_reason=str(exc))
+        current_app.logger.error(
+            "DATABASE_PATH %s is not writable (%s); falling back to ephemeral %s. "
+            "Data will be lost on the next deploy or restart.", configured, exc, repo_db,
+        )
+    if os.path.abspath(status["db_path"]) == os.path.abspath(repo_db):
+        status["persistent"] = False
+    status["_checked"] = (configured,)
+    STORAGE_STATUS.clear()
+    STORAGE_STATUS.update(status)
+    return status["db_path"]
 
 
 def get_db():
     if "db" not in g:
-        path = current_app.config.get("DATABASE") or current_app.config["DATABASE_PATH"]
-        try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-        except OSError:
-            fallback_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data"))
-            os.makedirs(fallback_dir, exist_ok=True)
-            path = os.path.join(fallback_dir, "gym.db")
+        configured = current_app.config.get("DATABASE")
+        path = configured or _resolve_db_path(current_app.config["DATABASE_PATH"])
         g.db = sqlite3.connect(path, timeout=30.0, detect_types=sqlite3.PARSE_DECLTYPES)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA busy_timeout=30000")
