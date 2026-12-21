@@ -66,14 +66,13 @@ gentle snowfall confined to the sides of the logo, from 18–31 December
 settings. The theme automatically returns to normal on 1 January. Refresh an
 already-open TV browser once after deployment.
 
-The 21–25 December programme keeps Monday/Wednesday strength volume steady.
-Only increase load by the smallest available increment after completing the
-previous prescription cleanly, keeping 2–3 reps in reserve; otherwise repeat
-the previous load. Tuesday keeps the established run intervals. Thursday is a
-reduced-volume, lighter deadlift/bench session moved from Friday, with no load
-progression and at least 3–4 reps in reserve after Wednesday. Friday is Christmas
-Day rest. This is a suggested continuation, not a new programme supplied by Chris;
-coaches should adjust for attendance, fatigue and individual ability.
+The 21–25 December programme was updated on 21 December to Chris's supplied
+workouts, replacing the provisional progression. Sets, reps and supersets follow
+his screenshot, including Tuesday's four 8-minute run intervals. The previously
+agreed holiday scheduling remains: Friday's deadlift/bench workout is moved to
+Thursday 24 December, using lighter loads and at least 3–4 reps in reserve after
+Wednesday; coaches should scale for fatigue. Friday 25 December remains a rest
+day with the festive greeting.
 
 ### Class studio TV (separate from the main gym)
 
