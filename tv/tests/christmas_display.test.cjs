@@ -71,7 +71,10 @@ test('Christmas Day renders the requested greeting instead of workout or generic
   const badge = {classList: {remove() {}}, style: {}};
   vm.runInNewContext(script, {
     Date,
-    document: {getElementById(id) { return id === 'root' ? root : badge; }},
+    document: {
+      getElementById(id) { return id === 'root' ? root : badge; },
+      addEventListener() {},
+    },
     localStorage: {getItem() { return null; }, setItem() {}},
     setInterval() {}, setTimeout() {}, clearTimeout() {},
     fetch() { return new Promise(() => {}); },

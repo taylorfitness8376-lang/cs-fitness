@@ -1,0 +1,75 @@
+[
+  {
+    "name": "CS Performance - Sat 26 Dec | Boxing Day Group Session",
+    "calendar_date": "2026-12-26",
+    "coach_notes": "Teams of 3. Teams will be picked randomly on the day.",
+    "session_type": "cardio",
+    "blocks": [
+      {
+        "label": "Phase 1",
+        "focus": "Max Cals",
+        "exercises": [
+          {"code": "1", "name": "RowErg", "sets_reps": "8 min"},
+          {"code": "2", "name": "15 synchro burpees, then Assault Bike", "sets_reps": "8 min"},
+          {"code": "3", "name": "SkiErg", "sets_reps": "8 min"},
+          {"code": "4", "name": "RowErg", "sets_reps": "8 min"},
+          {"code": "5", "name": "15 synchro burpees, then SkiErg", "sets_reps": "8 min"},
+          {"code": "6", "name": "Assault Bike", "sets_reps": "8 min"}
+        ]
+      },
+      {
+        "label": "Phase 1 rules",
+        "focus": "6 stations x 8 minutes = 48 minutes of work",
+        "exercises": [
+          {"code": "Swap", "name": "One person on the erg at a time. Swap whenever you like."},
+          {"code": "Burpees", "name": "Stations 2 + 5: all three do the burpees together, then build calories for the rest of the 8 minutes."},
+          {"code": "Score", "name": "Total calories across all 6 stations."}
+        ]
+      },
+      {
+        "label": "Phase 2",
+        "focus": "Team Chipper",
+        "exercises": [
+          {"code": "1", "name": "SkiErg", "sets_reps": "200 cal"},
+          {"code": "2", "name": "Devil's Press", "sets_reps": "200"},
+          {"code": "3", "name": "Barbell Shoulder Press", "sets_reps": "200"},
+          {"code": "4", "name": "Wall Balls", "sets_reps": "200"},
+          {"code": "5", "name": "Sandbag Lunges", "sets_reps": "200"},
+          {"code": "6", "name": "Dumbbell Snatches", "sets_reps": "200"},
+          {"code": "7", "name": "Sled Push", "sets_reps": "200 m"},
+          {"code": "8", "name": "Sled Pull", "sets_reps": "200 m"},
+          {"code": "9", "name": "Plate Burpees", "sets_reps": "200"},
+          {"code": "10", "name": "Snatches", "sets_reps": "200"},
+          {"code": "11", "name": "Row", "sets_reps": "200 cal"},
+          {"code": "12", "name": "Assault Bike", "sets_reps": "200 cal"}
+        ]
+      },
+      {
+        "label": "Starting roles",
+        "focus": "Number yourselves 1, 2 and 3",
+        "exercises": [
+          {"code": "1", "name": "Work through chipper"},
+          {"code": "2", "name": "Run / BikeErg"},
+          {"code": "3", "name": "Rest"}
+        ]
+      },
+      {
+        "label": "Swap sequence",
+        "focus": "Repeat in this order",
+        "exercises": [
+          {"code": "1", "name": "Partner 2 finishes and swaps with Partner 1."},
+          {"code": "2", "name": "Partner 1 finishes and swaps with Partner 3."},
+          {"code": "3", "name": "Partner 3 finishes and swaps with Partner 2."}
+        ]
+      },
+      {
+        "label": "Run / BikeErg",
+        "focus": "One working, one resting, one on the run or BikeErg.",
+        "exercises": [
+          {"code": "Run", "name": "Run", "sets_reps": "1 km"},
+          {"code": "Bike", "name": "Not running? BikeErg", "sets_reps": "1,400 m"}
+        ]
+      }
+    ]
+  }
+]

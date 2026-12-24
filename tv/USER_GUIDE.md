@@ -74,6 +74,29 @@ Thursday 24 December, using lighter loads and at least 3–4 reps in reserve aft
 Wednesday; coaches should scale for fatigue. Friday 25 December remains a rest
 day with the festive greeting.
 
+### Boxing Day group session — 26 December 2026
+
+The main gym's `/display` shows this workout on **two manually controlled pages**:
+Phase 1's six 8-minute stations, then Phase 2's twelve-item chipper (team totals)
+with starting roles, run/BikeErg distances and the supplied partner swap sequence.
+The existing festive logo remains. No loads, extra rest intervals or time cap
+have been added.
+
+Use the **large green Phase 2 / Phase 1 arrow buttons** at the bottom of the TV.
+They stay visible; pages never cycle automatically. Remote/keyboard **Left / Right**
+(or Page Up / Page Down) change phase without pointing the mouse. **Enter** or
+Space changes page when no other control is focused; a focused button works
+normally. Page selection survives workout polling and coach-note updates;
+reloading the browser starts on Phase 1. Samsung remote key delivery depends on
+the TV browser; the large pointer buttons are always available.
+
+Only the calendar entry for **26 December** is assigned to this session; the
+24 December workout and Christmas Day greeting remain unchanged. The workout's
+six sections remain editable through the main CMS: preserve their order
+(stations, station rules, chipper, starting roles, swap sequence, run/BikeErg)
+for this event-specific layout. The CMS may relabel them A–F when saving;
+station, chipper and partner numbers are generated from their order.
+
 ### Class studio TV (separate from the main gym)
 
 Open **`/classes`** on the same hosted site and sign in with the existing TV
