@@ -72,8 +72,12 @@
     .blocks.cardio .ex-sets { font-size: 2.4vw; min-width: 6vw; }
 
     /* Boxing Day's two phases stay on screen until the coach changes page. */
-    .boxing-mode .session-title { font-size: 3.8vw; }
+    .boxing-mode { padding: 1vh 1.3vw; }
+    .boxing-mode .session-title { font-size: 3.2vw; }
     .boxing-mode .header-logo { padding-top: 0.6vw; padding-bottom: 0.6vw; }
+    .boxing-mode .logo-mark, .boxing-mode .logo-mark img { width: 4vw; height: 4vw; }
+    .christmas-theme .boxing-mode .logo-mark { margin-top: 2.8vw; }
+    .boxing-mode .logo-snow { height: 5vw; }
     .boxing-teams { padding: 0.5vw 2vw; color: #ddd; font-size: 1.2vw; text-align: center; }
     .phase-heading { display: flex; justify-content: space-between; align-items: center;
       gap: 1vw; padding: 0.4vw 2vw; color: #fff; flex-shrink: 0; }
@@ -92,35 +96,38 @@
     .phase-rules { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 1vw; }
     .phase-rule { font-size: 1.15vw; line-height: 1.4; }
     .phase-rule strong { color: #3DFF4F; display: block; text-transform: uppercase; }
-    .chipper-layout { display: grid; grid-template-columns: 1.8fr 1fr; gap: 1.2vw; }
-    .chipper-list { display: grid; grid-auto-flow: column; grid-template-rows: repeat(6, 1fr);
-      grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.1vw; list-style: none; min-height: 0; }
+    .chipper-layout { gap: 0.7vw; }
+    .chipper-list { flex: 1; display: grid; grid-auto-flow: column;
+      grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2vw; list-style: none; min-height: 0; }
     .chipper-item { display: flex; align-items: center; gap: 0.5vw; padding: 0.4vw 0;
       border-bottom: 1px solid #252525; min-width: 0; }
     .chipper-number { font-size: 1vw; color: #888; min-width: 1.3vw; }
-    .chipper-name { font-size: 1.55vw; font-weight: 700; flex: 1; }
-    .chipper-total { color: #3DFF4F; font-size: 1.5vw; font-weight: 900; white-space: nowrap; }
-    .rotation-panel { background: #111; border-left: 3px solid #3DFF4F; padding: 0.8vw 1vw; }
-    .rotation-panel h2 { font-size: 1.2vw; color: #3DFF4F; text-transform: uppercase; margin-bottom: 0.4vw; }
-    .rotation-roles { display: flex; gap: 0.4vw; margin-bottom: 0.7vw; }
+    .chipper-name { font-size: 1.75vw; font-weight: 700; flex: 1; }
+    .chipper-total { color: #3DFF4F; font-size: 1.75vw; font-weight: 900; white-space: nowrap; }
+    .rotation-panel { display: flex; flex-shrink: 0; background: #111;
+      border-top: 3px solid #3DFF4F; padding: 0.5vw 0.8vw; }
+    .rotation-section { flex: 1; min-width: 0; padding: 0 0.7vw; }
+    .rotation-section + .rotation-section { border-left: 1px solid #333; }
+    .rotation-panel h2 { font-size: 1.05vw; color: #3DFF4F; text-transform: uppercase; margin-bottom: 0.3vw; }
+    .rotation-roles { display: flex; gap: 0.4vw; }
     .rotation-role { flex: 1; text-align: center; background: #1d1d1d; padding: 0.5vw 0.2vw; font-size: 1.1vw; }
-    .rotation-role strong { display: block; color: #3DFF4F; font-size: 1.8vw; }
-    .rotation-distance { font-size: 1.25vw; line-height: 1.5; }
+    .rotation-role strong { display: block; color: #3DFF4F; font-size: 1.4vw; }
+    .rotation-distance { font-size: 1.15vw; line-height: 1.4; }
     .rotation-distance strong { color: #3DFF4F; }
-    .rotation-summary { color: #bbb; font-size: 1.05vw; margin: 0.4vw 0 0.7vw; }
-    .rotation-steps { padding-left: 1.3vw; font-size: 1.15vw; line-height: 1.4; }
-    .rotation-steps li { padding: 0.25vw 0; }
-    .rotation-repeat { color: #3DFF4F; font-size: 1.1vw; font-weight: 700; margin-top: 0.4vw; }
-    .phase-nav { display: grid; grid-template-columns: 1fr 0.65fr 1fr; align-items: stretch;
+    .rotation-summary { color: #bbb; font-size: 1.05vw; margin-top: 0.3vw; }
+    .rotation-steps { padding-left: 1.3vw; font-size: 1.05vw; line-height: 1.3; }
+    .rotation-steps li { padding: 0.1vw 0; }
+    .rotation-repeat { color: #3DFF4F; font-size: 1vw; font-weight: 700; margin-top: 0.2vw; }
+    .phase-nav { display: flex; align-items: stretch;
       gap: 1vw; padding: 0.6vw 2vw; flex-shrink: 0; border-top: 1px solid #333; }
-    .phase-button { min-height: max(80px, 6vw); border: 3px solid #3DFF4F; border-radius: 0.6vw;
+    .phase-button { flex: 1; height: 5.2vw; min-height: 72px; border: 3px solid #3DFF4F; border-radius: 0.6vw;
       background: #3DFF4F; color: #000; font: 900 1.9vw Inter, sans-serif;
       display: flex; align-items: center; justify-content: center; gap: 1.5vw; cursor: pointer; }
     .phase-button .arrow { font-size: 4vw; line-height: 1; }
     .phase-button:hover:not(:disabled), .phase-button:focus-visible { background: #fff; border-color: #fff;
       outline: 4px solid #3DFF4F; outline-offset: 2px; }
     .phase-button:disabled { background: #151515; border-color: #333; color: #666; cursor: default; }
-    .phase-page { align-self: center; text-align: center; color: #fff; font-size: 1.5vw; font-weight: 900; }
+    .phase-page { width: 20%; align-self: center; text-align: center; color: #fff; font-size: 1.5vw; font-weight: 900; }
     .phase-page small { display: block; font-size: 0.85vw; color: #aaa; margin-top: 0.4vw; font-weight: 600; }
 
     /* Idle & Rest state */
@@ -166,7 +173,14 @@
     let boxingPage = 0;
 
     function renderBoxingDay(data) {
-      const [phaseOne, rules, phaseTwo, roles, swaps, travel] = data.blocks;
+      const [phaseOne, rules, phaseTwo] = data.blocks;
+      // The CMS relabels blocks and coaches can remove optional instructions.
+      const instructions = data.blocks.slice(3);
+      const roles = instructions.find(block => /number yourselves|starting roles/i.test(block.focus + " " + block.label));
+      const swaps = instructions.find(block => /swap/i.test(block.focus + " " + block.label) ||
+        block.exercises.some(ex => /swaps? with/i.test(ex.name)));
+      const travel = instructions.find(block => block !== roles && block !== swaps &&
+        block.exercises.some(ex => /run|bikeerg/i.test(ex.name) && ex.sets_reps));
       const phase = boxingPage === 0 ? phaseOne : phaseTwo;
       return `
         ${getHeaderHtml("BOXING DAY GROUP SESSION")}
@@ -177,7 +191,7 @@
         </div>
         ${boxingPage === 0 ? `
           <div class="phase-content">
-            <div class="station-grid">
+            <div class="station-grid" style="grid-template-columns:repeat(${phase.exercises.length <= 4 ? 2 : 3},1fr)">
               ${phase.exercises.map((ex, index) => `
                 <div class="station-card${ex.name.toLowerCase().includes("burpees") ? " burpees" : ""}">
                   <span class="station-number">${index + 1}</span>
@@ -190,24 +204,32 @@
             </div>
           </div>` : `
           <div class="phase-content chipper-layout">
-            <ol class="chipper-list">
+            <ol class="chipper-list" style="grid-template-rows:repeat(${Math.ceil(phase.exercises.length / 2)},minmax(0,1fr))">
               ${phase.exercises.map((ex, index) => `
                 <li class="chipper-item"><span class="chipper-number">${index + 1}</span>
                   <span class="chipper-name">${esc(ex.name)}</span>
                   <strong class="chipper-total">${esc(ex.sets_reps)}</strong></li>`).join("")}
             </ol>
+            ${roles || travel || swaps ? `
             <aside class="rotation-panel">
+              ${roles ? `<section class="rotation-section">
               <h2>${esc(roles.focus)}</h2>
               <div class="rotation-roles">${roles.exercises.map((ex, index) => `
                 <div class="rotation-role"><strong>${index + 1}</strong>${esc(ex.name)}</div>`).join("")}
               </div>
+              </section>` : ""}
+              ${travel ? `<section class="rotation-section">
+              <h2>Run / BikeErg</h2>
               ${travel.exercises.map(ex => `
                 <p class="rotation-distance"><strong>${esc(ex.sets_reps)}</strong> ${esc(ex.name)}</p>`).join("")}
               <p class="rotation-summary">${esc(travel.focus)}</p>
+              </section>` : ""}
+              ${swaps ? `<section class="rotation-section">
               <h2>Swap sequence</h2>
               <ol class="rotation-steps">${swaps.exercises.map(ex => `<li>${esc(ex.name)}</li>`).join("")}</ol>
               <p class="rotation-repeat">${esc(swaps.focus)}</p>
-            </aside>
+              </section>` : ""}
+            </aside>` : ""}
           </div>`}
         <nav class="phase-nav" aria-label="Workout phase">
           <button type="button" class="phase-button" data-phase-step="-1"
@@ -240,7 +262,7 @@
     });
     document.addEventListener("keydown", event => {
       if (!boxingSession || event.altKey || event.ctrlKey || event.metaKey) return;
-      const key = event.key || ({37: "ArrowLeft", 39: "ArrowRight", 13: "Enter"})[event.keyCode];
+      const key = ({37: "ArrowLeft", 39: "ArrowRight", 13: "Enter"})[event.keyCode] || event.key;
       if (key === "ArrowRight" || key === "PageDown") {
         event.preventDefault();
         changeBoxingPage(1);

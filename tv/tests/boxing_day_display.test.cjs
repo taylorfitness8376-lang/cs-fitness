@@ -128,3 +128,35 @@ test('a standard cardio CMS save can relabel blocks and clear hidden codes witho
   assert.match(screen.html(), /class="chipper-number">12</);
   assert.match(screen.html(), /<strong>3<\/strong>Rest/);
 });
+
+test('removing swap instructions in the CMS still allows both page arrows to work', () => {
+  const edited = JSON.parse(JSON.stringify(workout));
+  edited.coach_notes = 'Teams of 2';
+  edited.blocks[0].exercises.splice(4);
+  edited.blocks[1].focus = '4 stations x 8 minutes = 32 minutes of work';
+  edited.blocks[1].exercises = [];
+  edited.blocks[2].exercises.pop();
+  edited.blocks[2].exercises.forEach(ex => { ex.sets_reps = '100'; });
+  edited.blocks.splice(4, 1);
+  edited.blocks.forEach((block, i) => { block.label = String.fromCharCode(65 + i); });
+  const screen = display(edited);
+  assert.match(screen.html(), /Teams of 2/);
+  assert.equal((screen.html().match(/class="station-card/g) || []).length, 4);
+  assert.doesNotThrow(() => screen.click(1));
+  assert.match(screen.html(), /PHASE 2/);
+  assert.equal((screen.html().match(/class="chipper-item"/g) || []).length, 11);
+  assert.match(screen.html(), /1,400 m/);
+  assert.doesNotMatch(screen.html(), /Partner 2 finishes/);
+  screen.click(-1);
+  assert.match(screen.html(), /PHASE 1/);
+});
+
+test('key codes still work when Samsung reports an unidentified remote key', () => {
+  const screen = display();
+  assert.equal(screen.key('Unidentified', 39), true);
+  assert.match(screen.html(), /PHASE 2/);
+  assert.equal(screen.key('Unidentified', 37), true);
+  assert.match(screen.html(), /PHASE 1/);
+  assert.equal(screen.key('Unidentified', 13), true);
+  assert.match(screen.html(), /PHASE 2/);
+});

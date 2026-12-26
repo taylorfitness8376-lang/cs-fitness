@@ -77,8 +77,10 @@ day with the festive greeting.
 ### Boxing Day group session — 26 December 2026
 
 The main gym's `/display` shows this workout on **two manually controlled pages**:
-Phase 1's six 8-minute stations, then Phase 2's twelve-item chipper (team totals)
-with starting roles, run/BikeErg distances and the supplied partner swap sequence.
+Phase 1's stations, then Phase 2's chipper (team totals), in two full-width columns
+with compact starting-role, run/BikeErg and optional swap instructions underneath.
+The number of rows follows the edited exercise list. A smaller header and a safe
+screen-edge margin leave room for the workout and always-visible controls.
 The existing festive logo remains. No loads, extra rest intervals or time cap
 have been added.
 
@@ -92,10 +94,14 @@ the TV browser; the large pointer buttons are always available.
 
 Only the calendar entry for **26 December** is assigned to this session; the
 24 December workout and Christmas Day greeting remain unchanged. The workout's
-six sections remain editable through the main CMS: preserve their order
-(stations, station rules, chipper, starting roles, swap sequence, run/BikeErg)
-for this event-specific layout. The CMS may relabel them A–F when saving;
-station, chipper and partner numbers are generated from their order.
+sections remain editable through the main CMS: keep stations, station rules and
+chipper as the first three sections. Starting roles, swap instructions and
+run/BikeErg may follow; deleting optional instructions no longer breaks Phase 2.
+Keep "Number yourselves" in the starting-role heading and "swap" in the swap
+heading or instructions so the display can recognise them after CMS relabelling.
+The CMS may relabel sections A–F when saving; station, chipper and partner numbers
+are generated from their order. Live coach edits are not overwritten by a display
+update.
 
 ### Class studio TV (separate from the main gym)
 
